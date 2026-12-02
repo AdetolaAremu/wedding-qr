@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\InviteeStatus;
+use Database\Factories\InviteeFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+#[Fillable(['event_id', 'full_name', 'phone', 'category', 'table_number', 'status', 'cancelled_at'])]
+class Invitee extends Model
+{
+    /** @use HasFactory<InviteeFactory> */
+    use HasFactory;
+
+    /** @return BelongsTo<Event, $this> */
+    public function event(): BelongsTo
+    {
+        return $this->belongsTo(Event::class);
+    }
+
+    /** @return HasOne<Invitation, $this> */
+    public function invitation(): HasOne
+    {
+        return $this->hasOne(Invitation::class);
+    }
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'status' => InviteeStatus::class,
+            'cancelled_at' => 'datetime',
+        ];
+    }
+}
