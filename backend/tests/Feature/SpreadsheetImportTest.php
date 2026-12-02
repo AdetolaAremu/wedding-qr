@@ -1,0 +1,87 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Event;
+use App\Models\EventUser;
+use App\Models\Invitee;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Tests\TestCase;
+
+class SpreadsheetImportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_csv_import_previews_valid_invalid_and_duplicate_rows_then_imports_valid_rows(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+        Invitee::factory()->for($event)->create([
+            'full_name' => 'Existing Guest',
+            'phone' => '+2348000000001',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent(
+            'guests.csv',
+            "full_name,phone,category,table_number\n".
+            "Ada Lovelace,+2348000000002,Family,12\n".
+            ",+2348000000003,Friend,13\n".
+            "Existing Guest,+2348000000001,VIP,1",
+        )->mimeType('text/csv');
+
+        $preview = $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'preview_ready')
+            ->assertJsonPath('data.summary.valid', 1)
+            ->assertJsonPath('data.summary.invalid', 1)
+            ->assertJsonPath('data.summary.duplicate', 1);
+
+        $jobId = $preview->json('data.id');
+
+        $this->actingAs($administrator)
+            ->getJson("/api/v1/events/{$event->id}/imports/{$jobId}")
+            ->assertOk()
+            ->assertJsonCount(3, 'data.rows');
+
+        $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports/{$jobId}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.summary.imported', 1);
+
+        $this->assertDatabaseHas('invitees', [
+            'event_id' => $event->id,
+            'full_name' => 'Ada Lovelace',
+            'phone' => '2348000000002',
+        ]);
+        $this->assertDatabaseMissing('invitees', [
+            'event_id' => $event->id,
+            'full_name' => '',
+        ]);
+
+        $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports/{$jobId}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
+    }
+
+    public function test_officer_cannot_upload_a_spreadsheet(): void
+    {
+        $officer = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->for($officer)->for($event)->create();
+
+        $file = UploadedFile::fake()->createWithContent(
+            'guests.csv',
+            "full_name\nAda Lovelace",
+        )->mimeType('text/csv');
+
+        $this->actingAs($officer)
+            ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+            ->assertForbidden();
+    }
+}

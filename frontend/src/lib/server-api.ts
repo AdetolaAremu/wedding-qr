@@ -3,6 +3,8 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { EventRecord } from "@/types/events";
 import type { OfficerAssignment } from "@/types/officers";
+import type { Invitee } from "@/types/invitees";
+import type { ImportJob } from "@/types/imports";
 
 type ResourceResponse<T> = { data: T };
 
@@ -45,6 +47,32 @@ export async function getEvent(id: string): Promise<EventRecord | null> {
 export async function getEventOfficers(eventId: string): Promise<OfficerAssignment[] | null> {
   const response = await apiGet<ResourceResponse<OfficerAssignment[]>>(
     `/api/v1/events/${eventId}/officers`,
+  );
+
+  return response?.data ?? null;
+}
+
+export async function getEventInvitees(
+  eventId: string,
+  query = "",
+  status = "",
+): Promise<Invitee[] | null> {
+  const params = new URLSearchParams({ per_page: "100" });
+  if (query) params.set("q", query);
+  if (status) params.set("status", status);
+  const response = await apiGet<ResourceResponse<Invitee[]>>(
+    `/api/v1/events/${eventId}/invitees?${params.toString()}`,
+  );
+
+  return response?.data ?? null;
+}
+
+export async function getImportJob(
+  eventId: string,
+  importId: string,
+): Promise<ImportJob | null> {
+  const response = await apiGet<ResourceResponse<ImportJob>>(
+    `/api/v1/events/${eventId}/imports/${importId}`,
   );
 
   return response?.data ?? null;

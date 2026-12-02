@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\V1\EventActivationController;
 use App\Http\Controllers\Api\V1\EventCancellationController;
 use App\Http\Controllers\Api\V1\EventCompletionController;
 use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\EventInviteeController;
+use App\Http\Controllers\Api\V1\EventImportController;
 use App\Http\Controllers\Api\V1\EventOfficerController;
 use App\Http\Controllers\Api\V1\EventOfficerRestorationController;
 use App\Http\Controllers\Api\V1\EventOfficerRevocationController;
@@ -34,6 +36,18 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('events.completion.store');
         Route::post('/events/{event}/cancellation', EventCancellationController::class)
             ->name('events.cancellation.store');
+        Route::get('/events/{event}/invitees', [EventInviteeController::class, 'index'])
+            ->name('events.invitees.index');
+        Route::post('/events/{event}/invitees', [EventInviteeController::class, 'store'])
+            ->name('events.invitees.store');
+        Route::patch('/events/{event}/invitees/{invitee}', [EventInviteeController::class, 'update'])
+            ->name('events.invitees.update');
+        Route::post('/events/{event}/imports', [EventImportController::class, 'store'])
+            ->name('events.imports.store');
+        Route::get('/events/{event}/imports/{import}', [EventImportController::class, 'show'])
+            ->name('events.imports.show');
+        Route::post('/events/{event}/imports/{import}/confirm', [EventImportController::class, 'confirm'])
+            ->name('events.imports.confirm');
         Route::get('/events/{event}/officers', [EventOfficerController::class, 'index'])
             ->name('events.officers.index');
         Route::post('/events/{event}/officers', [EventOfficerController::class, 'store'])

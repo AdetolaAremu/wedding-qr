@@ -1,5 +1,7 @@
 import type { EventInput, EventRecord, EventStatus } from "@/types/events";
 import type { AssignOfficerInput, OfficerAssignment } from "@/types/officers";
+import type { Invitee, InviteeInput, InviteeStatus } from "@/types/invitees";
+import type { ImportJob } from "@/types/imports";
 
 export type ApiValidationErrors = Record<string, string[]>;
 
@@ -76,8 +78,8 @@ async function authenticatedRequest(
     credentials: "include",
     headers: {
       Accept: "application/json",
-      "Content-Type": "application/json",
       "X-XSRF-TOKEN": csrfToken,
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...options.headers,
     },
   });
@@ -171,4 +173,66 @@ export function setOfficerRevoked(eventId: number, assignmentId: number, revoked
   const operation = revoked ? "revocation" : "restoration";
 
   return officerMutation(`/api/v1/events/${eventId}/officers/${assignmentId}/${operation}`);
+}
+
+export async function saveInvitee(
+  eventId: number,
+  input: InviteeInput,
+  inviteeId?: number,
+): Promise<Invitee> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/invitees${inviteeId ? `/${inviteeId}` : ""}`,
+    {
+      method: inviteeId ? "PATCH" : "POST",
+      body: JSON.stringify({
+        ...input,
+        phone: input.phone || null,
+        category: input.category || null,
+        table_number: input.table_number || null,
+      }),
+    },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: Invitee };
+  return payload.data;
+}
+
+export async function setInviteeStatus(
+  eventId: number,
+  inviteeId: number,
+  status: InviteeStatus,
+): Promise<Invitee> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/invitees/${inviteeId}`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: Invitee };
+  return payload.data;
+}
+
+export async function uploadGuestImport(eventId: number, file: File): Promise<ImportJob> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/imports`,
+    { method: "POST", body: form },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: ImportJob };
+  return payload.data;
+}
+
+export async function confirmGuestImport(eventId: number, importId: number): Promise<ImportJob> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/imports/${importId}/confirm`,
+    { method: "POST" },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: ImportJob };
+  return payload.data;
 }

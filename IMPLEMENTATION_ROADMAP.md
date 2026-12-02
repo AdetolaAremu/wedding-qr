@@ -35,8 +35,8 @@
 
 | Priority | Decision | Suggested MVP choice | Status |
 |---|---|---|---|
-| P0 | Support multiple events? | Yes; scope all records and permissions to an event | Pending approval |
-| P0 | Authentication method | Email/password for administrators and officers | Pending approval |
+| P0 | Support multiple events? | Yes; scope all records and permissions to an event | Approved MVP |
+| P0 | Authentication method | Email/password for administrators and officers | Approved MVP |
 | P0 | Invitation capacity | Exactly one person per invitation | Defined by BRD |
 | P0 | Re-entry | Not permitted | Defined by BRD |
 | P0 | Offline admission | Not supported; show a clear retry state | Defined by BRD |

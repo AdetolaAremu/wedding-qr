@@ -82,15 +82,19 @@ export default async function EventPage({
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Guests", "Guest management comes next"],
+            ["Guests", "Manage names, categories and invitations"],
             ["Invitations", "Generate cards and QR codes"],
             ["Officers", "Assign venue access teams"],
             ["Reports", "Monitor live attendance"],
           ].map(([title, description]) => (
-            <div className="rounded-2xl border border-ink/10 bg-white/45 p-5" key={title}>
+            <Link
+              className="rounded-2xl border border-ink/10 bg-white/45 p-5 transition hover:border-wine/30"
+              href={title === "Guests" ? `/events/${event.id}/guests` : `/events/${event.id}`}
+              key={title}
+            >
               <h3 className="font-semibold text-ink">{title}</h3>
               <p className="mt-2 text-sm leading-6 text-ink/50">{description}</p>
-            </div>
+            </Link>
           ))}
         </section>
       </div>
