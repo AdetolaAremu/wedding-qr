@@ -19,7 +19,13 @@ class StoreInviteeRequest extends FormRequest
     {
         return [
             'full_name' => ['required', 'string', 'max:255'],
+            'submitted_at' => ['nullable', 'date'],
+            'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
+            'attending' => ['nullable', 'boolean'],
+            'comments' => ['nullable', 'string', 'max:2000'],
+            'invited_by' => ['nullable', 'string', 'max:255'],
+            'whose_guest' => ['nullable', 'string', 'max:255'],
             'category' => ['nullable', 'string', 'max:100'],
             'table_number' => ['nullable', 'string', 'max:100'],
         ];

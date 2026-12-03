@@ -22,7 +22,7 @@ export function LoginForm() {
         password: String(formData.get("password") ?? ""),
         remember: formData.get("remember") === "on",
       });
-      router.replace("/events");
+      router.replace("/");
       router.refresh();
     } catch (caughtError) {
       const message =

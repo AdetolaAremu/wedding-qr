@@ -105,7 +105,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
           ) : job.status === "completed" ? (
             <button
               className="w-fit rounded-xl border border-ink/15 px-5 py-3 font-semibold text-ink"
-              onClick={() => router.push(`/events/${eventId}/guests`)}
+              onClick={() => router.push(`/admin/events/${eventId}/guests`)}
               type="button"
             >
               View imported guests

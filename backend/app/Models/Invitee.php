@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['event_id', 'full_name', 'phone', 'category', 'table_number', 'status', 'cancelled_at'])]
+#[Fillable(['event_id', 'full_name', 'submitted_at', 'email', 'phone', 'attending', 'comments', 'invited_by', 'whose_guest', 'category', 'table_number', 'status', 'cancelled_at'])]
 class Invitee extends Model
 {
     /** @use HasFactory<InviteeFactory> */
@@ -33,6 +33,8 @@ class Invitee extends Model
     {
         return [
             'status' => InviteeStatus::class,
+            'submitted_at' => 'datetime',
+            'attending' => 'boolean',
             'cancelled_at' => 'datetime',
         ];
     }

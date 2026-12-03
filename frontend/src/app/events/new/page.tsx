@@ -13,7 +13,7 @@ export default async function NewEventPage() {
   }
 
   if (user.platform_role !== "platform_administrator") {
-    redirect("/events");
+    redirect("/admin");
   }
 
   return (

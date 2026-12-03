@@ -24,13 +24,14 @@ class AdmitInvitationAction
         string $token,
         string $idempotencyKey,
         ?string $entrance,
+        AdmissionMethod $method = AdmissionMethod::Qr,
     ): array {
         $entrance ??= $event->userAssignments()
             ->where('user_id', $officer->id)
             ->whereNull('revoked_at')
             ->value('entrance');
 
-        return DB::transaction(function () use ($officer, $event, $token, $idempotencyKey, $entrance): array {
+        return DB::transaction(function () use ($officer, $event, $token, $idempotencyKey, $entrance, $method): array {
             $invitation = Invitation::query()
                 ->with('invitee')
                 ->whereBelongsTo($event)
@@ -48,32 +49,32 @@ class AdmitInvitationAction
                     return $this->admittedPayload($previous, $invitation, true);
                 }
 
-                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'idempotency_conflict', $entrance);
+                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'idempotency_conflict', $entrance, $method);
 
                 return $this->rejected('idempotency_conflict', 'This admission request key has already been used.');
             }
 
             if (! $invitation) {
-                $this->verifyInvitation->recordRejectedAttempt($officer, $event, null, 'invalid_token', $entrance);
+                $this->verifyInvitation->recordRejectedAttempt($officer, $event, null, 'invalid_token', $entrance, $method);
 
                 return $this->rejected('invalid_token', 'This QR code is not valid for this event.');
             }
 
             if ($event->status !== EventStatus::Active) {
-                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'event_not_active', $entrance);
+                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'event_not_active', $entrance, $method);
 
                 return $this->rejected('event_not_active', 'Admissions are not active for this event.', $invitation);
             }
 
             if ($invitation->status !== InvitationStatus::Active) {
-                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'cancelled', $entrance);
+                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'cancelled', $entrance, $method);
 
                 return $this->rejected('cancelled', 'This invitation has been cancelled.', $invitation);
             }
 
             $existing = Admission::query()->whereBelongsTo($invitation)->first();
             if ($existing) {
-                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'already_admitted', $entrance);
+                $this->verifyInvitation->recordRejectedAttempt($officer, $event, $invitation, 'already_admitted', $entrance, $method);
 
                 return $this->rejected('already_admitted', 'This guest has already been admitted.', $invitation, $existing);
             }
@@ -82,7 +83,7 @@ class AdmitInvitationAction
                 'event_id' => $event->id,
                 'invitation_id' => $invitation->id,
                 'officer_id' => $officer->id,
-                'method' => AdmissionMethod::Qr,
+                'method' => $method,
                 'entrance' => $entrance,
                 'admitted_at' => now(),
                 'idempotency_key' => $idempotencyKey,
@@ -92,7 +93,7 @@ class AdmitInvitationAction
                 'event_id' => $event->id,
                 'invitation_id' => $invitation->id,
                 'officer_id' => $officer->id,
-                'method' => AdmissionMethod::Qr,
+                'method' => $method,
                 'outcome' => AdmissionOutcome::Admitted,
                 'reason' => null,
                 'entrance' => $entrance,

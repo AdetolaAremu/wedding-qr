@@ -67,12 +67,13 @@ class VerifyInvitationAction
         ?Invitation $invitation,
         string $reason,
         ?string $entrance = null,
+        AdmissionMethod $method = AdmissionMethod::Qr,
     ): void {
         AdmissionAttempt::query()->create([
             'event_id' => $event->id,
             'invitation_id' => $invitation?->id,
             'officer_id' => $officer->id,
-            'method' => AdmissionMethod::Qr,
+            'method' => $method,
             'outcome' => AdmissionOutcome::Rejected,
             'reason' => $reason,
             'entrance' => $entrance,

@@ -23,7 +23,7 @@ export default async function EditEventPage({
   }
 
   if (!event.permissions.update) {
-    redirect(`/events/${event.id}`);
+    redirect(`/admin/events/${event.id}`);
   }
 
   return (

@@ -16,7 +16,7 @@ export default async function OfficersPage({ params }: { params: Promise<{ event
 
   if (!user) redirect("/login");
   if (!event) notFound();
-  if (!event.permissions.update || officers === null) redirect(`/events/${event.id}`);
+  if (!event.permissions.update || officers === null) redirect(`/admin/events/${event.id}`);
 
   return (
     <main className="min-h-screen bg-ivory px-6 py-8 sm:px-10">

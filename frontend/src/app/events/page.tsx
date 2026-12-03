@@ -13,6 +13,11 @@ export default async function EventsPage() {
   if (!user) {
     redirect("/login");
   }
+  const isAdministrator = user.platform_role === "platform_administrator" || user.event_assignments.some((assignment) => assignment.role === "event_administrator");
+  if (!isAdministrator) {
+    const assignment = user.event_assignments.find((item) => item.role === "access_officer");
+    redirect(assignment ? `/admit/${assignment.event_id}` : "/");
+  }
 
   return (
     <main className="min-h-screen bg-ivory px-6 py-8 sm:px-10">
@@ -30,7 +35,7 @@ export default async function EventsPage() {
           {user.platform_role === "platform_administrator" ? (
             <Link
               className="rounded-xl bg-wine px-5 py-3 font-semibold text-white shadow-lg shadow-wine/15 transition hover:bg-wine/90"
-              href="/events/new"
+              href="/admin/events/new"
             >
               Create event
             </Link>
@@ -46,7 +51,7 @@ export default async function EventsPage() {
             {events.map((event) => (
               <Link
                 className="group flex min-h-56 flex-col justify-between rounded-2xl border border-ink/10 bg-white/65 p-6 shadow-sm transition hover:-translate-y-1 hover:border-gold/40 hover:shadow-xl hover:shadow-ink/5"
-                href={`/events/${event.id}`}
+                href={`/admin/events/${event.id}`}
                 key={event.id}
               >
                 <div className="flex items-start justify-between gap-4">

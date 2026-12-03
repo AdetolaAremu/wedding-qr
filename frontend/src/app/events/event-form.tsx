@@ -48,7 +48,7 @@ export function EventForm({ event }: EventFormProps) {
       const savedEvent = event
         ? await updateEvent(event.id, input)
         : await createEvent(input);
-      router.replace(`/events/${savedEvent.id}`);
+      router.replace(`/admin/events/${savedEvent.id}`);
       router.refresh();
     } catch (caughtError) {
       if (caughtError instanceof ApiError) {

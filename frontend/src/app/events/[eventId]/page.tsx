@@ -23,6 +23,8 @@ export default async function EventPage({
   if (!event) {
     notFound();
   }
+  const isAdministrator = user.platform_role === "platform_administrator" || user.event_assignments.some((assignment) => assignment.event_id === event.id && assignment.role === "event_administrator");
+  if (!isAdministrator) redirect(`/admit/${event.id}`);
 
   return (
     <main className="min-h-screen bg-ivory px-6 py-8 sm:px-10">
@@ -44,13 +46,13 @@ export default async function EventPage({
             <div className="flex flex-wrap gap-3">
               <Link
                 className="rounded-xl bg-wine px-5 py-3 font-semibold text-white"
-                href={`/events/${event.id}/officers`}
+                href={`/admin/events/${event.id}/officers`}
               >
                 Manage officers
               </Link>
               <Link
                 className="rounded-xl border border-ink/15 bg-white/60 px-5 py-3 font-semibold text-ink transition hover:border-wine/30 hover:text-wine"
-                href={`/events/${event.id}/edit`}
+                href={`/admin/events/${event.id}/edit`}
               >
                 Edit details
               </Link>
@@ -58,7 +60,7 @@ export default async function EventPage({
           ) : null}
           <Link
             className="rounded-xl bg-sage px-5 py-3 font-semibold text-ink"
-            href={`/events/${event.id}/scan`}
+            href={`/admit/${event.id}`}
           >
             Scan invitations
           </Link>
@@ -95,7 +97,7 @@ export default async function EventPage({
           ].map(([title, description]) => (
             <Link
               className="rounded-2xl border border-ink/10 bg-white/45 p-5 transition hover:border-wine/30"
-              href={title === "Guests" || title === "Invitations" ? `/events/${event.id}/guests` : title === "Reports" ? `/events/${event.id}/scan` : `/events/${event.id}`}
+              href={title === "Guests" ? `/admin/events/${event.id}/guests` : title === "Invitations" ? `/admin/events/${event.id}/invitations` : title === "Reports" ? `/admin/events/${event.id}/reports` : `/admin/events/${event.id}/officers`}
               key={title}
             >
               <h3 className="font-semibold text-ink">{title}</h3>

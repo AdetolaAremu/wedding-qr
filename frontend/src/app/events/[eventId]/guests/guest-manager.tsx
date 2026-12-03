@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { ApiError, cancelInvitee, generateInvitation, saveInvitee } from "@/lib/browser-api";
+import { ApiError, cancelInvitee, generateInvitation, regenerateInvitation, saveInvitee } from "@/lib/browser-api";
 import type { GeneratedInvitation } from "@/lib/browser-api";
 import type { Invitee, InviteePagination } from "@/types/invitees";
 
@@ -83,6 +83,20 @@ export function GuestManager({
     }
   }
 
+  async function regenerateCard() {
+    if (!card || !window.confirm("Regenerate this QR code? The previous QR will stop working immediately.")) return;
+    setPendingId(card.guest.id);
+    try {
+      const invitation = await regenerateInvitation(eventId, card.invitation.id);
+      const qr = await QRCode.toDataURL(invitation.token, { errorCorrectionLevel: "H", margin: 2, width: 720 });
+      setCard({ ...card, invitation, qr });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to regenerate this invitation.");
+    } finally {
+      setPendingId(null);
+    }
+  }
+
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -91,7 +105,7 @@ export function GuestManager({
       const value = String(data.get(field) ?? "").trim();
       if (value) params.set(field, value);
     }
-    router.push(`/events/${eventId}/guests${params.size ? `?${params.toString()}` : ""}`);
+    router.push(`/admin/events/${eventId}/guests${params.size ? `?${params.toString()}` : ""}`);
   }
 
   function goToPage(page: number) {
@@ -100,7 +114,7 @@ export function GuestManager({
       if (value && key !== "page") params.set(key, value);
     });
     params.set("page", String(page));
-    router.push(`/events/${eventId}/guests?${params.toString()}`);
+    router.push(`/admin/events/${eventId}/guests?${params.toString()}`);
   }
 
   const inputClass = "h-11 rounded-xl border border-ink/15 bg-white px-3 text-sm outline-none focus:border-wine focus:ring-4 focus:ring-wine/10";
@@ -189,6 +203,7 @@ export function GuestManager({
             <p className="mt-2 text-xs text-ink/50">Present this QR code at the entrance. Each invitation can only be admitted once.</p>
             <div className="mt-6 flex justify-center gap-3">
               <a className="rounded-xl bg-wine px-4 py-3 text-sm font-semibold text-white" download={`${card.invitation.reference}.png`} href={card.qr}>Download PNG</a>
+              <button className="rounded-xl border border-wine/20 px-4 py-3 text-sm font-semibold text-wine" onClick={() => void regenerateCard()} type="button">Regenerate</button>
               <button className="rounded-xl border border-ink/15 px-4 py-3 text-sm font-semibold text-ink" onClick={() => setCard(null)} type="button">Close</button>
             </div>
           </section>

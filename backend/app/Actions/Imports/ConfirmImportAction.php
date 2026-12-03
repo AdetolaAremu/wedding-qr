@@ -10,6 +10,7 @@ use App\Models\Event;
 use App\Models\ImportJob;
 use App\Models\Invitee;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -54,7 +55,13 @@ class ConfirmImportAction
                 Invitee::query()->create([
                     'event_id' => $event->id,
                     'full_name' => $data['full_name'],
+                    'submitted_at' => $data['submitted_at'] ? Carbon::parse($data['submitted_at']) : null,
+                    'email' => $data['email'] ?: null,
                     'phone' => $data['phone'] ?: null,
+                    'attending' => $this->attendanceValue($data['attending'] ?? null),
+                    'comments' => $data['comments'] ?: null,
+                    'invited_by' => $data['invited_by'] ?: null,
+                    'whose_guest' => $data['whose_guest'] ?: null,
                     'category' => $data['category'] ?: null,
                     'table_number' => $data['table_number'] ?: null,
                     'status' => InviteeStatus::Active,
@@ -83,5 +90,14 @@ class ConfirmImportAction
     private function normalizePhone(?string $phone): string
     {
         return preg_replace('/\D+/', '', (string) $phone) ?? '';
+    }
+
+    private function attendanceValue(?string $value): ?bool
+    {
+        return match (mb_strtolower(trim((string) $value))) {
+            'yes', 'y', 'true', '1', 'attending' => true,
+            'no', 'n', 'false', '0', 'not attending' => false,
+            default => null,
+        };
     }
 }

@@ -84,7 +84,7 @@ class PreviewImportAction
                 $errors['full_name'] = ['Full name must not exceed 255 characters.'];
             }
 
-            foreach (['phone', 'category', 'table_number'] as $field) {
+            foreach (['email', 'phone', 'invited_by', 'whose_guest', 'category', 'table_number'] as $field) {
                 if (mb_strlen((string) ($data[$field] ?? '')) > 255) {
                     $errors[$field] = [ucfirst(str_replace('_', ' ', $field)).' must not exceed 255 characters.'];
                 }
@@ -143,6 +143,12 @@ class PreviewImportAction
             $normalized[$index] = match ($key) {
                 'name', 'guest_name', 'full_name' => 'full_name',
                 'phone', 'phone_number', 'mobile' => 'phone',
+                'submission_date', 'submitted_at', 'timestamp' => 'submitted_at',
+                'email', 'email_address' => 'email',
+                'will_you_be_attending', 'attending', 'rsvp' => 'attending',
+                'comments_questions_or_special_needs', 'comments', 'special_needs' => 'comments',
+                'have_you_been_invited_by_the_brides_family_or_the_grooms_family', 'invited_by' => 'invited_by',
+                'whose_guest', 'host' => 'whose_guest',
                 'category', 'group' => 'category',
                 'table', 'table_number', 'table_no' => 'table_number',
                 default => $key,
@@ -158,7 +164,7 @@ class PreviewImportAction
      */
     private function mapRow(array $headers, array $values): array
     {
-        $data = ['full_name' => null, 'phone' => null, 'category' => null, 'table_number' => null];
+        $data = ['full_name' => null, 'submitted_at' => null, 'email' => null, 'phone' => null, 'attending' => null, 'comments' => null, 'invited_by' => null, 'whose_guest' => null, 'category' => null, 'table_number' => null];
         foreach ($headers as $index => $header) {
             if (is_string($header) && array_key_exists($header, $data)) {
                 $value = $values[$index] ?? null;

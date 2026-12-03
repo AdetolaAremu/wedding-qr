@@ -7,7 +7,7 @@ export const instant = false;
 
 export default async function LoginPage() {
   if (await getAuthenticatedUser()) {
-    redirect("/events");
+    redirect("/");
   }
 
   return (

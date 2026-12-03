@@ -16,7 +16,7 @@ export default async function GuestImportPage({
 
   if (!user) redirect("/login");
   if (!event) notFound();
-  if (!event.permissions.update) redirect(`/events/${event.id}`);
+  if (!event.permissions.update) redirect(`/admin/events/${event.id}`);
 
   return (
     <main className="min-h-screen bg-ivory px-6 py-8 sm:px-10">

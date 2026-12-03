@@ -3,6 +3,7 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import { getEvent } from "@/lib/server-api";
 import { WorkspaceHeader } from "../../workspace-header";
 import { AdmissionScanner } from "./scanner";
+import { LiveAdmissionDashboard } from "./live-dashboard";
 
 export const instant = false;
 
@@ -30,6 +31,7 @@ export default async function ScannerPage({
           <p className="mt-2 text-white/55">{event.name} · {event.venue}</p>
         </header>
         <AdmissionScanner eventId={event.id} eventIsActive={event.status === "active"} />
+        <LiveAdmissionDashboard eventId={event.id} />
       </div>
     </main>
   );

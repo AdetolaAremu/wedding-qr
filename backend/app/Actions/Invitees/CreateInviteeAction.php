@@ -19,7 +19,7 @@ class CreateInviteeAction
     {
         return DB::transaction(function () use ($actor, $event, $attributes): Invitee {
             $invitee = Invitee::query()->create([
-                ...Arr::only($attributes, ['full_name', 'phone', 'category', 'table_number']),
+                ...Arr::only($attributes, ['full_name', 'submitted_at', 'email', 'phone', 'attending', 'comments', 'invited_by', 'whose_guest', 'category', 'table_number']),
                 'event_id' => $event->id,
                 'status' => InviteeStatus::Active,
             ]);

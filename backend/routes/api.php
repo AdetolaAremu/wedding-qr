@@ -1,11 +1,17 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AdmissionDashboardController;
+use App\Http\Controllers\Api\V1\AdmissionExportController;
+use App\Http\Controllers\Api\V1\AdmissionGuestSearchController;
+use App\Http\Controllers\Api\V1\AdmissionReportController;
 use App\Http\Controllers\Api\V1\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Api\V1\Auth\CurrentUserController;
 use App\Http\Controllers\Api\V1\EventActivationController;
 use App\Http\Controllers\Api\V1\EventCancellationController;
+use App\Http\Controllers\Api\V1\EventCardTemplateController;
 use App\Http\Controllers\Api\V1\EventCompletionController;
 use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\EventGenerationController;
 use App\Http\Controllers\Api\V1\EventImportController;
 use App\Http\Controllers\Api\V1\EventInviteeCancellationController;
 use App\Http\Controllers\Api\V1\EventInviteeController;
@@ -16,6 +22,7 @@ use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\InvitationAdmissionController;
 use App\Http\Controllers\Api\V1\InvitationVerificationController;
 use App\Http\Controllers\Api\V1\InviteeInvitationController;
+use App\Http\Controllers\Api\V1\ManualAdmissionController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
@@ -56,6 +63,28 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('events.admissions.verify');
         Route::post('/events/{event}/admissions', InvitationAdmissionController::class)
             ->name('events.admissions.store');
+        Route::get('/events/{event}/admissions/dashboard', AdmissionDashboardController::class)
+            ->name('events.admissions.dashboard');
+        Route::get('/events/{event}/admissions/search', AdmissionGuestSearchController::class)
+            ->name('events.admissions.search');
+        Route::post('/events/{event}/admissions/manual', ManualAdmissionController::class)
+            ->name('events.admissions.manual.store');
+        Route::get('/events/{event}/reports/admissions', AdmissionReportController::class)
+            ->name('events.reports.admissions.index');
+        Route::get('/events/{event}/reports/admissions/export', AdmissionExportController::class)
+            ->name('events.reports.admissions.export');
+        Route::get('/events/{event}/card-template', [EventCardTemplateController::class, 'show'])
+            ->name('events.card-template.show');
+        Route::post('/events/{event}/card-template', [EventCardTemplateController::class, 'store'])
+            ->name('events.card-template.store');
+        Route::post('/events/{event}/generations', [EventGenerationController::class, 'store'])
+            ->name('events.generations.store');
+        Route::get('/events/{event}/generations/{generation}', [EventGenerationController::class, 'show'])
+            ->name('events.generations.show');
+        Route::get('/events/{event}/generations/{generation}/download', [EventGenerationController::class, 'download'])
+            ->name('events.generations.download');
+        Route::post('/events/{event}/invitations/{invitation}/regeneration', [EventGenerationController::class, 'regenerate'])
+            ->name('events.invitations.regeneration.store');
         Route::get('/events/{event}/imports/template', [EventImportController::class, 'template'])
             ->name('events.imports.template');
         Route::post('/events/{event}/imports', [EventImportController::class, 'store'])

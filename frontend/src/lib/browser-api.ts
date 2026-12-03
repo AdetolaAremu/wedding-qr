@@ -316,3 +316,124 @@ export async function admitInvitation(
   const payload = (await response.json()) as { data: AdmissionResult };
   return payload.data;
 }
+
+export type AdmissionGuest = {
+  invitation_id: number;
+  reference: string;
+  guest_name: string;
+  phone: string | null;
+  category: string | null;
+  table_number: string | null;
+  status: "active" | "cancelled";
+  admitted: boolean;
+  admitted_at: string | null;
+};
+
+export type AdmissionDashboard = {
+  summary: {
+    active_guests: number;
+    invitations_issued: number;
+    admitted: number;
+    remaining: number;
+    rejected_attempts: number;
+  };
+  recent_admissions: Array<{
+    id: number;
+    guest_name: string;
+    reference: string;
+    category: string | null;
+    table_number: string | null;
+    officer_name: string | null;
+    entrance: string | null;
+    method: "qr" | "manual";
+    admitted_at: string;
+  }>;
+  generated_at: string;
+};
+
+export async function searchAdmissionGuests(eventId: number, search: string): Promise<AdmissionGuest[]> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/admissions/search?q=${encodeURIComponent(search)}`,
+    { method: "GET" },
+  );
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: AdmissionGuest[] };
+  return payload.data;
+}
+
+export async function admitGuestManually(eventId: number, invitationId: number): Promise<AdmissionResult> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/admissions/manual`,
+    {
+      method: "POST",
+      body: JSON.stringify({ invitation_id: invitationId, idempotency_key: crypto.randomUUID() }),
+    },
+  );
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: AdmissionResult };
+  return payload.data;
+}
+
+export async function getAdmissionDashboard(eventId: number): Promise<AdmissionDashboard> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/admissions/dashboard`,
+    { method: "GET" },
+  );
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: AdmissionDashboard };
+  return payload.data;
+}
+
+export type GenerationJob = {
+  id: number;
+  status: "pending" | "processing" | "completed" | "partially_completed" | "failed";
+  total: number;
+  completed: number;
+  failed: number;
+  download_ready: boolean;
+  failure_details: Array<{ invitee_id: number; message: string }> | null;
+};
+
+export async function startCardGeneration(eventId: number, inviteeIds?: number[]): Promise<GenerationJob> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/generations`, {
+    method: "POST",
+    body: JSON.stringify(inviteeIds?.length ? { invitee_ids: inviteeIds } : {}),
+  });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: GenerationJob }).data;
+}
+
+export async function getGeneration(eventId: number, generationId: number): Promise<GenerationJob> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/generations/${generationId}`, { method: "GET" });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: GenerationJob }).data;
+}
+
+export async function saveCardTemplate(eventId: number, input: FormData): Promise<void> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/card-template`, { method: "POST", body: input });
+  if (!response.ok) throw await parseError(response);
+}
+
+export async function regenerateInvitation(eventId: number, invitationId: number): Promise<GeneratedInvitation> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/${invitationId}/regeneration`, { method: "POST" });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: GeneratedInvitation }).data;
+}
+
+export type AdmissionReportRow = {
+  id: number;
+  guest_name: string | null;
+  reference: string | null;
+  officer_name: string | null;
+  entrance: string | null;
+  method: "qr" | "manual";
+  outcome: "admitted" | "rejected";
+  reason: string | null;
+  attempted_at: string;
+};
+
+export async function getAdmissionReport(eventId: number, filters: URLSearchParams): Promise<AdmissionReportRow[]> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/reports/admissions?${filters.toString()}`, { method: "GET" });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: AdmissionReportRow[] }).data;
+}

@@ -2,8 +2,8 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { Html5Qrcode as Html5QrcodeType } from "html5-qrcode";
-import { admitInvitation, ApiError, verifyInvitation } from "@/lib/browser-api";
-import type { AdmissionResult, InvitationVerification } from "@/lib/browser-api";
+import { admitGuestManually, admitInvitation, ApiError, searchAdmissionGuests, verifyInvitation } from "@/lib/browser-api";
+import type { AdmissionGuest, AdmissionResult, InvitationVerification } from "@/lib/browser-api";
 
 export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; eventIsActive: boolean }) {
   const scanner = useRef<Html5QrcodeType | null>(null);
@@ -14,6 +14,8 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
   const [cameraState, setCameraState] = useState<"idle" | "starting" | "running" | "error">("idle");
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [matches, setMatches] = useState<AdmissionGuest[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
 
   const stopCamera = useCallback(async () => {
     const current = scanner.current;
@@ -85,10 +87,34 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
     }
   }
 
-  function submitToken(event: FormEvent<HTMLFormElement>) {
+  async function searchGuests(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get("token") ?? "").trim();
-    if (value) void inspectToken(value);
+    const value = String(new FormData(event.currentTarget).get("search") ?? "").trim();
+    if (value.length < 2) return;
+    setIsSearching(true);
+    setError(null);
+    try {
+      setMatches(await searchAdmissionGuests(eventId, value));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to search for guests.");
+    } finally {
+      setIsSearching(false);
+    }
+  }
+
+  async function admitMatch(match: AdmissionGuest) {
+    setIsWorking(true);
+    setError(null);
+    try {
+      setAdmission(await admitGuestManually(eventId, match.invitation_id));
+      setVerification(null);
+      setMatches([]);
+      await stopCamera();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to admit this guest.");
+    } finally {
+      setIsWorking(false);
+    }
   }
 
   const result = admission ?? verification;
@@ -141,10 +167,25 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
       {isWorking && !result ? <p className="text-center text-sm text-white/50">Checking invitation…</p> : null}
       {error ? <p className="rounded-xl bg-wine/20 p-4 text-sm text-white">{error}</p> : null}
 
-      <form className="flex gap-2" onSubmit={submitToken}>
-        <input className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none placeholder:text-white/30" name="token" placeholder="Paste token for testing" />
-        <button className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold" type="submit">Verify</button>
+      <form className="flex gap-2" onSubmit={searchGuests}>
+        <input className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none placeholder:text-white/30" name="search" placeholder="Search name, phone or reference" />
+        <button className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold disabled:opacity-50" disabled={isSearching} type="submit">{isSearching ? "Searching…" : "Search"}</button>
       </form>
+      {matches.length ? (
+        <div className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-3">
+          {matches.map((match) => (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-black/20 p-3" key={match.invitation_id}>
+              <div className="min-w-0">
+                <p className="truncate font-semibold">{match.guest_name}</p>
+                <p className="truncate text-xs text-white/45">{[match.phone, match.reference, match.table_number ? `Table ${match.table_number}` : null].filter(Boolean).join(" · ")}</p>
+              </div>
+              <button className="shrink-0 rounded-lg bg-sage px-3 py-2 text-xs font-bold text-ink disabled:opacity-40" disabled={match.admitted || match.status !== "active" || isWorking || !eventIsActive} onClick={() => void admitMatch(match)} type="button">
+                {match.admitted ? "Admitted" : match.status !== "active" ? "Cancelled" : "Admit"}
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

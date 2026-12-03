@@ -3,14 +3,16 @@ import type { AuthenticatedUser } from "@/lib/auth";
 import { LogoutButton } from "./logout-button";
 
 export function WorkspaceHeader({ user }: { user: AuthenticatedUser }) {
+  const isAdministrator = user.platform_role === "platform_administrator" || user.event_assignments.some((assignment) => assignment.role === "event_administrator");
+  const officerEvent = user.event_assignments.find((assignment) => assignment.role === "access_officer");
   return (
     <header className="flex items-center justify-between gap-6 border-b border-ink/10 pb-6">
       <div>
         <Link
           className="text-xs font-semibold tracking-[0.2em] text-wine uppercase"
-          href="/events"
+          href={isAdministrator ? "/admin" : officerEvent ? `/admit/${officerEvent.event_id}` : "/"}
         >
-          Wedding Guest Access
+          {isAdministrator ? "Admin Console" : "Entrance Desk"}
         </Link>
         <p className="mt-1 text-sm text-ink/50">Signed in as {user.name}</p>
       </div>

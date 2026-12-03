@@ -30,7 +30,7 @@ export default async function GuestsPage({
 
   if (!user) redirect("/login");
   if (!event) notFound();
-  if (!event.permissions.update || invitees === null) redirect(`/events/${event.id}`);
+  if (!event.permissions.update || invitees === null) redirect(`/admin/events/${event.id}`);
 
   return (
     <main className="min-h-screen bg-ivory px-6 py-8 sm:px-10">
@@ -43,7 +43,7 @@ export default async function GuestsPage({
               <h1 className="mt-2 font-serif text-5xl tracking-[-0.03em] text-ink">Guests</h1>
               <p className="mt-3 text-ink/55">Add, edit, search and cancel invitees for this event.</p>
             </div>
-            <Link className="rounded-xl border border-ink/15 bg-white/60 px-5 py-3 font-semibold text-ink" href={`/events/${event.id}/guests/import`}>
+            <Link className="rounded-xl border border-ink/15 bg-white/60 px-5 py-3 font-semibold text-ink" href={`/admin/events/${event.id}/guests/import`}>
               Import spreadsheet
             </Link>
           </div>
