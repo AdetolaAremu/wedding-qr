@@ -39,18 +39,16 @@ class ConfirmImportAction
             $imported = 0;
             foreach ($job->rows()->where('status', ImportRowStatus::Valid->value)->get() as $row) {
                 $data = $row->data;
-                $existing = $event->invitees()
-                    ->where(function ($query) use ($data) {
-                        $query->whereRaw('LOWER(full_name) = ?', [mb_strtolower(trim((string) $data['full_name']))]);
-                        if (! empty($data['phone'])) {
-                            $query->orWhere('phone', $data['phone']);
-                        }
-                    })
-                    ->first();
+                $phone = $this->normalizePhone($data['phone'] ?? null);
+                $existing = $phone === '' ? null : $event->invitees()
+                    ->where('status', InviteeStatus::Active)
+                    ->get()
+                    ->first(fn (Invitee $invitee) => $this->normalizePhone($invitee->phone) === $phone);
                 if ($existing) {
                     $row->status = ImportRowStatus::Duplicate;
                     $row->duplicate_of_invitee_id = $existing->id;
                     $row->save();
+
                     continue;
                 }
                 Invitee::query()->create([
@@ -80,5 +78,10 @@ class ConfirmImportAction
 
             return $job->load('rows');
         }, attempts: 3);
+    }
+
+    private function normalizePhone(?string $phone): string
+    {
+        return preg_replace('/\D+/', '', (string) $phone) ?? '';
     }
 }

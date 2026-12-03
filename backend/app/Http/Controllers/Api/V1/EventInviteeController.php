@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Actions\Invitees\SaveInviteeAction;
 use App\Actions\Auth\GetAuthenticatedUserAction;
+use App\Actions\Invitees\CreateInviteeAction;
+use App\Actions\Invitees\FindEventInviteeAction;
+use App\Actions\Invitees\ListEventInviteesAction;
+use App\Actions\Invitees\UpdateInviteeAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Invitees\StoreInviteeRequest;
 use App\Http\Requests\Invitees\UpdateInviteeRequest;
 use App\Http\Resources\InviteeResource;
 use App\Models\Event;
-use App\Models\Invitee;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -17,32 +19,25 @@ use Illuminate\Support\Facades\Gate;
 
 class EventInviteeController extends Controller
 {
-    public function index(Request $request, Event $event): AnonymousResourceCollection
-    {
+    public function index(
+        Request $request,
+        Event $event,
+        ListEventInviteesAction $listInvitees,
+    ): AnonymousResourceCollection {
         Gate::authorize('update', $event);
 
-        $invitees = $event->invitees()
-            ->when($request->filled('q'), fn ($query) => $query->where(function ($query) use ($request) {
-                $term = '%'.$request->string('q').'%';
-                $query->where('full_name', 'like', $term)
-                    ->orWhere('phone', 'like', $term)
-                    ->orWhere('category', 'like', $term)
-                    ->orWhere('table_number', 'like', $term);
-            }))
-            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
-            ->orderBy('full_name')
-            ->paginate($request->integer('per_page', 25));
-
-        return InviteeResource::collection($invitees);
+        return InviteeResource::collection($listInvitees->handle($event, $request->only([
+            'search', 'status', 'category', 'table_number', 'per_page',
+        ])));
     }
 
     public function store(
         StoreInviteeRequest $request,
         Event $event,
         GetAuthenticatedUserAction $getAuthenticatedUser,
-        SaveInviteeAction $saveInvitee,
+        CreateInviteeAction $createInvitee,
     ): JsonResponse {
-        $invitee = $saveInvitee->create(
+        $invitee = $createInvitee->handle(
             $getAuthenticatedUser->handle($request),
             $event,
             $request->validated(),
@@ -51,18 +46,28 @@ class EventInviteeController extends Controller
         return (new InviteeResource($invitee))->response()->setStatusCode(201);
     }
 
+    public function show(
+        Event $event,
+        int $invitee,
+        FindEventInviteeAction $findInvitee,
+    ): InviteeResource {
+        Gate::authorize('update', $event);
+
+        return new InviteeResource($findInvitee->handle($event, $invitee));
+    }
+
     public function update(
         UpdateInviteeRequest $request,
         Event $event,
-        Invitee $invitee,
+        int $invitee,
         GetAuthenticatedUserAction $getAuthenticatedUser,
-        SaveInviteeAction $saveInvitee,
+        FindEventInviteeAction $findInvitee,
+        UpdateInviteeAction $updateInvitee,
     ): InviteeResource {
-        abort_unless($invitee->event_id === $event->id, 404);
-        $invitee = $saveInvitee->update(
+        $invitee = $updateInvitee->handle(
             $getAuthenticatedUser->handle($request),
             $event,
-            $invitee,
+            $findInvitee->handle($event, $invitee),
             $request->validated(),
         );
 

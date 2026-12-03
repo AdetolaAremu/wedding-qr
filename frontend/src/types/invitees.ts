@@ -9,8 +9,18 @@ export type Invitee = {
   table_number: string | null;
   status: InviteeStatus;
   cancelled_at: string | null;
+  invitation: {
+    reference: string;
+    status: "active" | "cancelled";
+  } | null;
   created_at: string;
   updated_at: string;
+};
+
+export type InviteePagination = {
+  current_page: number;
+  last_page: number;
+  total: number;
 };
 
 export type InviteeInput = {

@@ -2,10 +2,8 @@
 
 namespace App\Http\Requests\Invitees;
 
-use App\Enums\InviteeStatus;
 use App\Models\Event;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateInviteeRequest extends FormRequest
 {
@@ -24,7 +22,6 @@ class UpdateInviteeRequest extends FormRequest
             'phone' => ['sometimes', 'nullable', 'string', 'max:50'],
             'category' => ['sometimes', 'nullable', 'string', 'max:100'],
             'table_number' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'status' => ['sometimes', Rule::enum(InviteeStatus::class)],
         ];
     }
 }

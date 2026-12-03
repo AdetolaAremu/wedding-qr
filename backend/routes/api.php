@@ -6,12 +6,16 @@ use App\Http\Controllers\Api\V1\EventActivationController;
 use App\Http\Controllers\Api\V1\EventCancellationController;
 use App\Http\Controllers\Api\V1\EventCompletionController;
 use App\Http\Controllers\Api\V1\EventController;
-use App\Http\Controllers\Api\V1\EventInviteeController;
 use App\Http\Controllers\Api\V1\EventImportController;
+use App\Http\Controllers\Api\V1\EventInviteeCancellationController;
+use App\Http\Controllers\Api\V1\EventInviteeController;
 use App\Http\Controllers\Api\V1\EventOfficerController;
 use App\Http\Controllers\Api\V1\EventOfficerRestorationController;
 use App\Http\Controllers\Api\V1\EventOfficerRevocationController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\InvitationAdmissionController;
+use App\Http\Controllers\Api\V1\InvitationVerificationController;
+use App\Http\Controllers\Api\V1\InviteeInvitationController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
@@ -40,8 +44,20 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('events.invitees.index');
         Route::post('/events/{event}/invitees', [EventInviteeController::class, 'store'])
             ->name('events.invitees.store');
+        Route::get('/events/{event}/invitees/{invitee}', [EventInviteeController::class, 'show'])
+            ->name('events.invitees.show');
         Route::patch('/events/{event}/invitees/{invitee}', [EventInviteeController::class, 'update'])
             ->name('events.invitees.update');
+        Route::post('/events/{event}/invitees/{invitee}/cancellation', EventInviteeCancellationController::class)
+            ->name('events.invitees.cancellation.store');
+        Route::post('/events/{event}/invitees/{invitee}/invitation', InviteeInvitationController::class)
+            ->name('events.invitees.invitation.store');
+        Route::post('/events/{event}/admissions/verify', InvitationVerificationController::class)
+            ->name('events.admissions.verify');
+        Route::post('/events/{event}/admissions', InvitationAdmissionController::class)
+            ->name('events.admissions.store');
+        Route::get('/events/{event}/imports/template', [EventImportController::class, 'template'])
+            ->name('events.imports.template');
         Route::post('/events/{event}/imports', [EventImportController::class, 'store'])
             ->name('events.imports.store');
         Route::get('/events/{event}/imports/{import}', [EventImportController::class, 'show'])

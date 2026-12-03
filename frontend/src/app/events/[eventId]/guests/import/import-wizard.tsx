@@ -52,6 +52,12 @@ export function ImportWizard({ eventId }: { eventId: number }) {
         <p className="mt-2 text-sm leading-6 text-ink/50">
           Use columns: <strong>full_name</strong>, <strong>phone</strong>, <strong>category</strong>, and <strong>table_number</strong>. Name can be abbreviated to name or guest_name.
         </p>
+        <a
+          className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"
+          href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/events/${eventId}/imports/template`}
+        >
+          Download CSV template
+        </a>
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <input
             accept=".csv,.xlsx"

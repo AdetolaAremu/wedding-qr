@@ -8,6 +8,8 @@ use App\Models\Invitee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class SpreadsheetImportTest extends TestCase
@@ -29,7 +31,7 @@ class SpreadsheetImportTest extends TestCase
             "full_name,phone,category,table_number\n".
             "Ada Lovelace,+2348000000002,Family,12\n".
             ",+2348000000003,Friend,13\n".
-            "Existing Guest,+2348000000001,VIP,1",
+            'Existing Guest,+2348000000001,VIP,1',
         )->mimeType('text/csv');
 
         $preview = $this->actingAs($administrator)
@@ -83,5 +85,74 @@ class SpreadsheetImportTest extends TestCase
         $this->actingAs($officer)
             ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
             ->assertForbidden();
+    }
+
+    public function test_guests_with_the_same_name_and_different_phone_numbers_are_valid(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+        Invitee::factory()->for($event)->create([
+            'full_name' => 'John Smith',
+            'phone' => '+2348000000001',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent(
+            'guests.csv',
+            "full_name,phone\nJohn Smith,+2348000000002",
+        )->mimeType('text/csv');
+
+        $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+            ->assertCreated()
+            ->assertJsonPath('data.summary.valid', 1)
+            ->assertJsonPath('data.summary.duplicate', 0);
+    }
+
+    public function test_administrator_can_download_the_csv_template(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+
+        $this->actingAs($administrator)
+            ->get("/api/v1/events/{$event->id}/imports/template")
+            ->assertOk()
+            ->assertDownload('guest-import-template.csv');
+    }
+
+    public function test_xlsx_import_can_be_previewed(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray([
+            ['full_name', 'phone', 'category', 'table_number'],
+            ['Grace Hopper', '+2348000000004', 'Family', '14'],
+        ]);
+        $path = tempnam(sys_get_temp_dir(), 'guest-import-');
+        (new Xlsx($spreadsheet))->save($path);
+
+        try {
+            $file = new UploadedFile(
+                $path,
+                'guests.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true,
+            );
+
+            $this->actingAs($administrator)
+                ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+                ->assertCreated()
+                ->assertJsonPath('data.summary.valid', 1)
+                ->assertJsonPath('data.rows.0.data.full_name', 'Grace Hopper');
+        } finally {
+            if (is_string($path) && file_exists($path)) {
+                unlink($path);
+            }
+        }
     }
 }

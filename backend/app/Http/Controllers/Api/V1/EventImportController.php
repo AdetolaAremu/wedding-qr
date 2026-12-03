@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Auth\GetAuthenticatedUserAction;
 use App\Actions\Imports\ConfirmImportAction;
+use App\Actions\Imports\DownloadImportTemplateAction;
 use App\Actions\Imports\PreviewImportAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Imports\StoreImportRequest;
@@ -11,10 +12,19 @@ use App\Http\Resources\ImportJobResource;
 use App\Models\Event;
 use App\Models\ImportJob;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EventImportController extends Controller
 {
+    public function template(Event $event, DownloadImportTemplateAction $downloadTemplate): StreamedResponse
+    {
+        Gate::authorize('update', $event);
+
+        return $downloadTemplate->handle();
+    }
+
     public function store(
         StoreImportRequest $request,
         Event $event,
@@ -39,7 +49,7 @@ class EventImportController extends Controller
     }
 
     public function confirm(
-        \Illuminate\Http\Request $request,
+        Request $request,
         Event $event,
         ImportJob $import,
         GetAuthenticatedUserAction $getAuthenticatedUser,

@@ -12,14 +12,20 @@ export default async function GuestsPage({
   searchParams,
 }: {
   params: Promise<{ eventId: string }>;
-  searchParams: Promise<{ q?: string; status?: string }>;
+  searchParams: Promise<{
+    search?: string;
+    status?: string;
+    category?: string;
+    table_number?: string;
+    page?: string;
+  }>;
 }) {
   const { eventId } = await params;
   const filters = await searchParams;
   const [user, event, invitees] = await Promise.all([
     getAuthenticatedUser(),
     getEvent(eventId),
-    getEventInvitees(eventId, filters.q, filters.status),
+    getEventInvitees(eventId, filters),
   ]);
 
   if (!user) redirect("/login");
@@ -44,9 +50,9 @@ export default async function GuestsPage({
         </section>
         <GuestManager
           eventId={event.id}
-          invitees={invitees}
-          initialQuery={filters.q ?? ""}
-          initialStatus={filters.status ?? ""}
+          invitees={invitees.invitees}
+          pagination={invitees.pagination}
+          initialFilters={filters}
         />
       </div>
     </main>

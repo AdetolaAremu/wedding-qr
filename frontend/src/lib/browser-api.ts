@@ -1,6 +1,6 @@
 import type { EventInput, EventRecord, EventStatus } from "@/types/events";
 import type { AssignOfficerInput, OfficerAssignment } from "@/types/officers";
-import type { Invitee, InviteeInput, InviteeStatus } from "@/types/invitees";
+import type { Invitee, InviteeInput } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
 
 export type ApiValidationErrors = Record<string, string[]>;
@@ -198,14 +198,13 @@ export async function saveInvitee(
   return payload.data;
 }
 
-export async function setInviteeStatus(
+export async function cancelInvitee(
   eventId: number,
   inviteeId: number,
-  status: InviteeStatus,
 ): Promise<Invitee> {
   const response = await authenticatedRequest(
-    `/api/v1/events/${eventId}/invitees/${inviteeId}`,
-    { method: "PATCH", body: JSON.stringify({ status }) },
+    `/api/v1/events/${eventId}/invitees/${inviteeId}/cancellation`,
+    { method: "POST" },
   );
 
   if (!response.ok) throw await parseError(response);
@@ -234,5 +233,86 @@ export async function confirmGuestImport(eventId: number, importId: number): Pro
 
   if (!response.ok) throw await parseError(response);
   const payload = (await response.json()) as { data: ImportJob };
+  return payload.data;
+}
+
+export type GeneratedInvitation = {
+  id: number;
+  invitee_id: number;
+  reference: string;
+  status: "active" | "cancelled";
+  token: string;
+};
+
+export async function generateInvitation(
+  eventId: number,
+  inviteeId: number,
+): Promise<GeneratedInvitation> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/invitees/${inviteeId}/invitation`,
+    { method: "POST" },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: GeneratedInvitation };
+  return payload.data;
+}
+
+export type InvitationVerification = {
+  valid: boolean;
+  reason: string | null;
+  message: string;
+  invitation_id: number | null;
+  reference: string | null;
+  guest_name: string | null;
+  category: string | null;
+  table_number: string | null;
+  admitted: boolean;
+  admitted_at: string | null;
+  admission_allowance: number;
+};
+
+export type AdmissionResult = {
+  admitted: boolean;
+  idempotent: boolean;
+  reason: string | null;
+  message: string;
+  invitation_id: number | null;
+  reference: string | null;
+  guest_name: string | null;
+  category: string | null;
+  table_number: string | null;
+  admitted_at: string | null;
+};
+
+export async function verifyInvitation(
+  eventId: number,
+  token: string,
+): Promise<InvitationVerification> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/admissions/verify`,
+    { method: "POST", body: JSON.stringify({ token }) },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: InvitationVerification };
+  return payload.data;
+}
+
+export async function admitInvitation(
+  eventId: number,
+  token: string,
+  idempotencyKey: string,
+): Promise<AdmissionResult> {
+  const response = await authenticatedRequest(
+    `/api/v1/events/${eventId}/admissions`,
+    {
+      method: "POST",
+      body: JSON.stringify({ token, idempotency_key: idempotencyKey }),
+    },
+  );
+
+  if (!response.ok) throw await parseError(response);
+  const payload = (await response.json()) as { data: AdmissionResult };
   return payload.data;
 }

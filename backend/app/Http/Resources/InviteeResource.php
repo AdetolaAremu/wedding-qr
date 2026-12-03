@@ -19,6 +19,10 @@ class InviteeResource extends JsonResource
             'table_number' => $this->table_number,
             'status' => $this->status->value,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
+            'invitation' => $this->whenLoaded('invitation', fn (): ?array => $this->invitation ? [
+                'reference' => $this->invitation->reference,
+                'status' => $this->invitation->status->value,
+            ] : null),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

@@ -56,6 +56,12 @@ export default async function EventPage({
               </Link>
             </div>
           ) : null}
+          <Link
+            className="rounded-xl bg-sage px-5 py-3 font-semibold text-ink"
+            href={`/events/${event.id}/scan`}
+          >
+            Scan invitations
+          </Link>
         </section>
 
         <section className="grid gap-5 md:grid-cols-3">
@@ -89,7 +95,7 @@ export default async function EventPage({
           ].map(([title, description]) => (
             <Link
               className="rounded-2xl border border-ink/10 bg-white/45 p-5 transition hover:border-wine/30"
-              href={title === "Guests" ? `/events/${event.id}/guests` : `/events/${event.id}`}
+              href={title === "Guests" || title === "Invitations" ? `/events/${event.id}/guests` : title === "Reports" ? `/events/${event.id}/scan` : `/events/${event.id}`}
               key={title}
             >
               <h3 className="font-semibold text-ink">{title}</h3>

@@ -3,7 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { EventRecord } from "@/types/events";
 import type { OfficerAssignment } from "@/types/officers";
-import type { Invitee } from "@/types/invitees";
+import type { Invitee, InviteePagination } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
 
 type ResourceResponse<T> = { data: T };
@@ -54,17 +54,17 @@ export async function getEventOfficers(eventId: string): Promise<OfficerAssignme
 
 export async function getEventInvitees(
   eventId: string,
-  query = "",
-  status = "",
-): Promise<Invitee[] | null> {
-  const params = new URLSearchParams({ per_page: "100" });
-  if (query) params.set("q", query);
-  if (status) params.set("status", status);
-  const response = await apiGet<ResourceResponse<Invitee[]>>(
+  filters: Record<string, string | undefined>,
+): Promise<{ invitees: Invitee[]; pagination: InviteePagination } | null> {
+  const params = new URLSearchParams({ per_page: "20" });
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value) params.set(key, value);
+  });
+  const response = await apiGet<ResourceResponse<Invitee[]> & { meta: InviteePagination }>(
     `/api/v1/events/${eventId}/invitees?${params.toString()}`,
   );
 
-  return response?.data ?? null;
+  return response ? { invitees: response.data, pagination: response.meta } : null;
 }
 
 export async function getImportJob(

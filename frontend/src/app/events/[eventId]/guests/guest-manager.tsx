@@ -1,25 +1,29 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ApiError, saveInvitee, setInviteeStatus } from "@/lib/browser-api";
-import type { Invitee } from "@/types/invitees";
+import QRCode from "qrcode";
+import { ApiError, cancelInvitee, generateInvitation, saveInvitee } from "@/lib/browser-api";
+import type { GeneratedInvitation } from "@/lib/browser-api";
+import type { Invitee, InviteePagination } from "@/types/invitees";
 
 export function GuestManager({
   eventId,
   invitees,
-  initialQuery,
-  initialStatus,
+  pagination,
+  initialFilters,
 }: {
   eventId: number;
   invitees: Invitee[];
-  initialQuery: string;
-  initialStatus: string;
+  pagination: InviteePagination;
+  initialFilters: Record<string, string | undefined>;
 }) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Invitee | null>(null);
+  const [card, setCard] = useState<{ guest: Invitee; invitation: GeneratedInvitation; qr: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,14 +50,34 @@ export function GuestManager({
     }
   }
 
-  async function toggleStatus(invitee: Invitee) {
+  async function cancel(invitee: Invitee) {
+    if (!window.confirm(`Cancel ${invitee.full_name}'s invitation? This cannot be undone.`)) return;
     setPendingId(invitee.id);
     setError(null);
     try {
-      await setInviteeStatus(eventId, invitee.id, invitee.status === "active" ? "cancelled" : "active");
+      await cancelInvitee(eventId, invitee.id);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to update guest.");
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function showInvitation(invitee: Invitee) {
+    setPendingId(invitee.id);
+    setError(null);
+    try {
+      const invitation = await generateInvitation(eventId, invitee.id);
+      const qr = await QRCode.toDataURL(invitation.token, {
+        errorCorrectionLevel: "H",
+        margin: 2,
+        width: 720,
+      });
+      setCard({ guest: invitee, invitation, qr });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to generate the invitation.");
     } finally {
       setPendingId(null);
     }
@@ -63,11 +87,20 @@ export function GuestManager({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const params = new URLSearchParams();
-    const query = String(data.get("q") ?? "");
-    const status = String(data.get("status") ?? "");
-    if (query) params.set("q", query);
-    if (status) params.set("status", status);
+    for (const field of ["search", "status", "category", "table_number"]) {
+      const value = String(data.get(field) ?? "").trim();
+      if (value) params.set(field, value);
+    }
     router.push(`/events/${eventId}/guests${params.size ? `?${params.toString()}` : ""}`);
+  }
+
+  function goToPage(page: number) {
+    const params = new URLSearchParams();
+    Object.entries(initialFilters).forEach(([key, value]) => {
+      if (value && key !== "page") params.set(key, value);
+    });
+    params.set("page", String(page));
+    router.push(`/events/${eventId}/guests?${params.toString()}`);
   }
 
   const inputClass = "h-11 rounded-xl border border-ink/15 bg-white px-3 text-sm outline-none focus:border-wine focus:ring-4 focus:ring-wine/10";
@@ -77,7 +110,7 @@ export function GuestManager({
       <form className="flex h-fit flex-col gap-4 rounded-2xl border border-ink/10 bg-white/65 p-6" onSubmit={submit}>
         <div>
           <h2 className="font-serif text-2xl text-ink">{editing ? "Edit guest" : "Add guest"}</h2>
-          <p className="mt-2 text-sm leading-6 text-ink/50">Name is required. Duplicate names and phone numbers are rejected.</p>
+          <p className="mt-2 text-sm leading-6 text-ink/50">Name is required. Guests may share the same name, so include distinguishing details where possible.</p>
         </div>
         <input className={inputClass} name="full_name" defaultValue={editing?.full_name ?? ""} key={`name-${editing?.id ?? "new"}`} placeholder="Full name" required />
         <input className={inputClass} name="phone" defaultValue={editing?.phone ?? ""} key={`phone-${editing?.id ?? "new"}`} placeholder="Phone number" />
@@ -96,8 +129,10 @@ export function GuestManager({
 
       <section className="flex min-w-0 flex-col gap-4">
         <form className="flex flex-wrap gap-3" onSubmit={filter}>
-          <input className={`${inputClass} flex-1`} defaultValue={initialQuery} name="q" placeholder="Search guests" />
-          <select className={inputClass} defaultValue={initialStatus} name="status">
+          <input className={`${inputClass} min-w-48 flex-1`} defaultValue={initialFilters.search} name="search" placeholder="Name, phone or reference" />
+          <input className={inputClass} defaultValue={initialFilters.category} name="category" placeholder="Category" />
+          <input className={inputClass} defaultValue={initialFilters.table_number} name="table_number" placeholder="Table" />
+          <select className={inputClass} defaultValue={initialFilters.status ?? ""} name="status">
             <option value="">All statuses</option>
             <option value="active">Active</option>
             <option value="cancelled">Cancelled</option>
@@ -113,20 +148,52 @@ export function GuestManager({
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${invitee.status === "active" ? "bg-sage/10 text-sage" : "bg-wine/10 text-wine"}`}>{invitee.status}</span>
               </div>
               <p className="mt-1 text-sm text-ink/50">
-                {[invitee.phone, invitee.category, invitee.table_number ? `Table ${invitee.table_number}` : null].filter(Boolean).join(" · ") || "No additional details"}
+                {[invitee.phone, invitee.category, invitee.table_number ? `Table ${invitee.table_number}` : null, invitee.invitation?.reference].filter(Boolean).join(" · ") || "No additional details"}
               </p>
             </div>
             <div className="flex gap-2">
+              {invitee.status === "active" ? (
+                <button className="rounded-lg bg-ink px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => showInvitation(invitee)} type="button">
+                  {pendingId === invitee.id ? "Preparing…" : invitee.invitation ? "View QR" : "Generate QR"}
+                </button>
+              ) : null}
               <button className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink/60" onClick={() => setEditing(invitee)} type="button">Edit</button>
-              <button className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink/60 disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => toggleStatus(invitee)} type="button">
-                {pendingId === invitee.id ? "Updating…" : invitee.status === "active" ? "Cancel" : "Restore"}
-              </button>
+              {invitee.status === "active" ? (
+                <button className="rounded-lg border border-wine/20 px-3 py-2 text-sm font-semibold text-wine disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => cancel(invitee)} type="button">
+                  {pendingId === invitee.id ? "Cancelling…" : "Cancel guest"}
+                </button>
+              ) : null}
             </div>
           </article>
         )) : (
           <div className="rounded-2xl border border-dashed border-ink/20 p-8 text-center text-ink/50">No guests match this view.</div>
         )}
+        {pagination.last_page > 1 ? (
+          <div className="flex items-center justify-between border-t border-ink/10 pt-4 text-sm text-ink/55">
+            <span>{pagination.total} guests · Page {pagination.current_page} of {pagination.last_page}</span>
+            <div className="flex gap-2">
+              <button className="rounded-lg border border-ink/15 px-3 py-2 disabled:opacity-40" disabled={pagination.current_page <= 1} onClick={() => goToPage(pagination.current_page - 1)} type="button">Previous</button>
+              <button className="rounded-lg border border-ink/15 px-3 py-2 disabled:opacity-40" disabled={pagination.current_page >= pagination.last_page} onClick={() => goToPage(pagination.current_page + 1)} type="button">Next</button>
+            </div>
+          </div>
+        ) : null}
       </section>
+
+      {card ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/70 p-5" onClick={() => setCard(null)} role="presentation">
+          <section className="w-full max-w-sm rounded-3xl bg-ivory p-7 text-center shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <p className="text-xs font-semibold tracking-[0.25em] text-gold uppercase">Wedding invitation</p>
+            <h2 className="mt-3 font-serif text-3xl text-ink">{card.guest.full_name}</h2>
+            <Image alt={`QR code for ${card.guest.full_name}`} className="mx-auto mt-5 w-full max-w-64 rounded-2xl bg-white p-3" height={256} src={card.qr} unoptimized width={256} />
+            <p className="mt-4 font-mono text-sm font-semibold text-ink">{card.invitation.reference}</p>
+            <p className="mt-2 text-xs text-ink/50">Present this QR code at the entrance. Each invitation can only be admitted once.</p>
+            <div className="mt-6 flex justify-center gap-3">
+              <a className="rounded-xl bg-wine px-4 py-3 text-sm font-semibold text-white" download={`${card.invitation.reference}.png`} href={card.qr}>Download PNG</a>
+              <button className="rounded-xl border border-ink/15 px-4 py-3 text-sm font-semibold text-ink" onClick={() => setCard(null)} type="button">Close</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

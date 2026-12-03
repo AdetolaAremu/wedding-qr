@@ -56,13 +56,13 @@ class PreviewImportAction
             $job->status = ImportJobStatus::Failed;
             $job->summary = ['valid' => 0, 'invalid' => 0, 'duplicate' => 0, 'imported' => 0];
             $job->save();
+
             return;
         }
 
         $headerRow = reset($rows);
         $headers = $this->normalizeHeaders(array_map(fn ($value) => (string) $value, $headerRow));
         $counts = ['valid' => 0, 'invalid' => 0, 'duplicate' => 0, 'imported' => 0];
-        $seenNames = [];
         $seenPhones = [];
 
         foreach (array_slice($rows, 1) as $offset => $values) {
@@ -84,26 +84,24 @@ class PreviewImportAction
                 $errors['full_name'] = ['Full name must not exceed 255 characters.'];
             }
 
+            foreach (['phone', 'category', 'table_number'] as $field) {
+                if (mb_strlen((string) ($data[$field] ?? '')) > 255) {
+                    $errors[$field] = [ucfirst(str_replace('_', ' ', $field)).' must not exceed 255 characters.'];
+                }
+            }
+
             $duplicate = null;
-            if ($errors === []) {
-                $keyName = mb_strtolower($name);
-                $duplicateQuery = $job->event->invitees()->where('status', InviteeStatus::Active);
-
-                $duplicate = (clone $duplicateQuery)
-                    ->whereRaw('LOWER(full_name) = ?', [$keyName])
-                    ->first();
-
-                if (! $duplicate && $phone !== '') {
-                    $duplicate = $duplicateQuery->get()->first(
+            $phoneKey = $this->normalizePhone($phone);
+            if ($errors === [] && $phoneKey !== '') {
+                $duplicate = $job->event->invitees()
+                    ->where('status', InviteeStatus::Active)
+                    ->get()
+                    ->first(
                         fn (Invitee $existing) => $this->normalizePhone((string) $existing->phone) === $this->normalizePhone($phone),
                     );
-                }
 
-                if (! $duplicate && isset($seenNames[$keyName])) {
-                    $duplicate = $seenNames[$keyName];
-                }
-                if (! $duplicate && $phone !== '' && isset($seenPhones[$phone])) {
-                    $duplicate = $seenPhones[$phone];
+                if (! $duplicate && isset($seenPhones[$phoneKey])) {
+                    $duplicate = true;
                 }
             }
 
@@ -116,9 +114,8 @@ class PreviewImportAction
             } else {
                 $status = ImportRowStatus::Valid;
                 $counts['valid']++;
-                $seenNames[mb_strtolower($name)] = true;
-                if ($phone !== '') {
-                    $seenPhones[$phone] = true;
+                if ($phoneKey !== '') {
+                    $seenPhones[$phoneKey] = true;
                 }
             }
 
@@ -156,8 +153,8 @@ class PreviewImportAction
     }
 
     /** @param array<int, int|string> $headers
-     *  @param array<int, mixed> $values
-     *  @return array<string, string|null>
+     * @param  array<int, mixed>  $values
+     * @return array<string, string|null>
      */
     private function mapRow(array $headers, array $values): array
     {
@@ -168,6 +165,7 @@ class PreviewImportAction
                 $data[$header] = $value === null ? null : trim((string) $value);
             }
         }
+
         return $data;
     }
 
