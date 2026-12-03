@@ -69,7 +69,7 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
       <div className="mb-3 flex items-center justify-between"><div><p className="font-semibold text-ink">Live invitation preview</p><p className="text-xs text-ink/45">QR placement as guests will receive it</p></div><span className="rounded-full bg-sage/10 px-3 py-1 text-xs font-semibold text-sage">Preview</span></div>
       <div className="relative overflow-hidden rounded-xl">
         <Image alt="Wedding invitation with QR code preview" className="h-auto w-full" height={1280} priority src="/image.png" width={906} />
-        <p className="absolute truncate font-semibold text-ink" style={{ fontSize: "clamp(5px, 0.7vw, 10px)", left: `${(layout.qr_x / 906) * 100}%`, top: `${((layout.qr_y - 15) / 1280) * 100}%`, width: `${(180 / 906) * 100}%` }}>Sample Guest +1</p>
+        <p className="absolute z-10 -translate-x-1/2 truncate text-center font-semibold text-[#3d4935]" style={{ fontSize: "clamp(5px, 0.7vw, 10px)", left: `${((layout.qr_x + layout.qr_size / 2) / 906) * 100}%`, top: `${(Math.max(0, layout.qr_y - 30) / 1280) * 100}%`, width: `${(layout.qr_size / 906) * 100}%` }}>Sample Guest +1</p>
         {previewQr ? <Image alt="Sample invitation QR code" className="absolute object-contain" height={400} src={previewQr} style={{ height: `${(layout.qr_size / 1280) * 100}%`, left: `${(layout.qr_x / 906) * 100}%`, top: `${(layout.qr_y / 1280) * 100}%`, width: `${(layout.qr_size / 906) * 100}%` }} unoptimized width={400} /> : null}
       </div>
     </div>

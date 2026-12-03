@@ -53,13 +53,13 @@ export function ImportWizard({ eventId }: { eventId: number }) {
       <section className="rounded-2xl border border-ink/10 bg-white/65 p-6">
         <h2 className="font-serif text-2xl text-ink">1. Choose a spreadsheet</h2>
         <p className="mt-2 text-sm leading-6 text-ink/50">
-          Use columns: <strong>full_name</strong>, <strong>phone</strong>, <strong>plus_one</strong>, <strong>category</strong>, and <strong>table_number</strong>. Enter only <strong>Yes</strong> or <strong>No</strong> under plus_one.
+          Use the Excel template to match column names. Choose <strong>Bride Family</strong> or <strong>Groom Family</strong> from the invited_by dropdown; enter only <strong>Yes</strong> or <strong>No</strong> under plus_one.
         </p>
         <a
           className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"
           href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/events/${eventId}/imports/template`}
         >
-          Download CSV template
+          Download Excel template
         </a>
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <input

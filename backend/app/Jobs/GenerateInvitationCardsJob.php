@@ -86,8 +86,13 @@ class GenerateInvitationCardsJob implements ShouldQueue
         $qrResult = (new PngWriter)->write(new QrCode(data: $token, errorCorrectionLevel: ErrorCorrectionLevel::High, size: $qrSize, margin: 3));
         $qr = imagecreatefromstring($qrResult->getString());
         imagecopy($canvas, $qr, (int) $layout['qr']['x'], (int) $layout['qr']['y'], 0, 0, imagesx($qr), imagesy($qr));
-        $ink = imagecolorallocate($canvas, 48, 44, 42);
-        imagestring($canvas, 2, (int) $layout['qr']['x'], (int) $layout['qr']['y'] - 15, mb_strimwidth($name.($plusOne ? ' +1' : ''), 0, 25, '...'), $ink);
+        $ink = imagecolorallocate($canvas, 61, 73, 53);
+        $font = 3;
+        $label = mb_strimwidth($name.($plusOne ? ' +1' : ''), 0, max(1, intdiv($qrSize, imagefontwidth($font))), '...');
+        $labelWidth = imagefontwidth($font) * strlen($label);
+        $labelX = (int) $layout['qr']['x'] + intdiv($qrSize - $labelWidth, 2);
+        $labelY = max(0, (int) $layout['qr']['y'] - imagefontheight($font) - 12);
+        imagestring($canvas, $font, $labelX, $labelY, $label, $ink);
         ob_start();
         imagepng($canvas, null, 9);
         $png = (string) ob_get_clean();

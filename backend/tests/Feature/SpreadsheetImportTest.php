@@ -8,6 +8,8 @@ use App\Models\Invitee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
@@ -128,16 +130,34 @@ class SpreadsheetImportTest extends TestCase
             ->assertJsonPath('data.summary.duplicate', 0);
     }
 
-    public function test_administrator_can_download_the_csv_template(): void
+    public function test_administrator_can_download_the_excel_template_with_family_dropdown(): void
     {
         $administrator = User::factory()->create();
         $event = Event::factory()->create();
         EventUser::factory()->administrator()->for($administrator)->for($event)->create();
 
-        $this->actingAs($administrator)
+        $response = $this->actingAs($administrator)
             ->get("/api/v1/events/{$event->id}/imports/template")
             ->assertOk()
-            ->assertDownload('guest-import-template.csv');
+            ->assertDownload('guest-import-template.xlsx');
+
+        $path = tempnam(sys_get_temp_dir(), 'guest-template-');
+        file_put_contents($path, $response->streamedContent());
+
+        try {
+            $worksheet = IOFactory::load($path)->getActiveSheet();
+            $headers = $worksheet->rangeToArray('A1:J1')[0];
+
+            $this->assertContains('invited_by', $headers);
+            $this->assertNotContains('whose_guest', $headers);
+            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('H2')->getType());
+            $this->assertSame('"Bride Family,Groom Family"', $worksheet->getDataValidation('H2')->getFormula1());
+            $this->assertSame('"Bride Family,Groom Family"', $worksheet->getDataValidation('H1000')->getFormula1());
+        } finally {
+            if (is_string($path) && file_exists($path)) {
+                unlink($path);
+            }
+        }
     }
 
     public function test_xlsx_import_can_be_previewed(): void
