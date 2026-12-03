@@ -10,19 +10,11 @@ import type { Invitee, InviteePagination } from "@/types/invitees";
 
 export function GuestManager({
   eventId,
-  eventName,
-  coupleNames,
-  eventDate,
-  eventVenue,
   invitees,
   pagination,
   initialFilters,
 }: {
   eventId: number;
-  eventName: string;
-  coupleNames: string;
-  eventDate: string;
-  eventVenue: string;
   invitees: Invitee[];
   pagination: InviteePagination;
   initialFilters: Record<string, string | undefined>;
@@ -82,7 +74,7 @@ export function GuestManager({
         margin: 2,
         width: 720,
       });
-      const image = await createAccessCardImage(eventName, coupleNames, eventDate, eventVenue, invitee, qr);
+      const image = await createInvitationImage(qr);
       setCard({ guest: invitee, invitation, image });
       router.refresh();
     } catch (caught) {
@@ -98,7 +90,7 @@ export function GuestManager({
     try {
       const invitation = await regenerateInvitation(eventId, card.invitation.id);
       const qr = await QRCode.toDataURL(invitation.token, { errorCorrectionLevel: "H", margin: 2, width: 720 });
-      const image = await createAccessCardImage(eventName, coupleNames, eventDate, eventVenue, card.guest, qr);
+      const image = await createInvitationImage(qr);
       setCard({ ...card, invitation, image });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to regenerate this invitation.");
@@ -178,7 +170,7 @@ export function GuestManager({
             <div className="flex gap-2">
               {invitee.status === "active" ? (
                 <button className="rounded-lg bg-ink px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => showInvitation(invitee)} type="button">
-                  {pendingId === invitee.id ? "Preparing…" : invitee.invitation ? "View card" : "Generate card"}
+                  {pendingId === invitee.id ? "Preparing…" : invitee.invitation ? "View invitation" : "Generate invitation"}
                 </button>
               ) : null}
               <button className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink/60" onClick={() => setEditing(invitee)} type="button">Edit</button>
@@ -205,18 +197,18 @@ export function GuestManager({
 
       {card ? (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-ink/70 p-5" onClick={() => setCard(null)} role="presentation">
-          <section className="w-full max-w-4xl rounded-3xl border border-[#d7c28f] bg-[#fbf5f2] p-6 shadow-2xl sm:p-8" onClick={(event) => event.stopPropagation()}>
-            <p className="mb-4 text-center font-serif text-sm italic text-[#66745b]">Access card preview</p>
+          <section className="w-full max-w-lg rounded-3xl border border-[#d7c28f] bg-[#fbf5f2] p-5 shadow-2xl sm:p-7" onClick={(event) => event.stopPropagation()}>
+            <p className="mb-4 text-center font-serif text-sm italic text-[#66745b]">Personalized invitation preview</p>
             <Image
-              alt={`Access card for ${card.guest.full_name}`}
+              alt={`Wedding invitation for ${card.guest.full_name}`}
               className="h-auto w-full rounded-xl"
-              height={680}
+              height={1280}
               src={card.image}
               unoptimized
-              width={1400}
+              width={906}
             />
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <a className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white" download={`access-card-${card.guest.id}.png`} href={card.image}>Download access card</a>
+              <a className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white" download={`wedding-invitation-${card.guest.id}.png`} href={card.image}>Download invitation</a>
               <button className="rounded-xl border border-[#d7c28f] px-4 py-3 text-sm font-semibold text-[#536246]" onClick={() => void regenerateCard()} type="button">Regenerate</button>
               <button className="rounded-xl border border-[#d9d2c8] px-4 py-3 text-sm font-semibold text-[#514841]" onClick={() => setCard(null)} type="button">Close</button>
             </div>
@@ -227,91 +219,24 @@ export function GuestManager({
   );
 }
 
-async function createAccessCardImage(
-  eventName: string,
-  coupleNames: string,
-  eventDate: string,
-  eventVenue: string,
-  guest: Invitee,
+async function createInvitationImage(
   qr: string,
 ): Promise<string> {
   const canvas = document.createElement("canvas");
-  canvas.width = 1400;
-  canvas.height = 680;
+  canvas.width = 906;
+  canvas.height = 1280;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Unable to create the access card image.");
+  if (!context) throw new Error("Unable to create the invitation image.");
 
-  const background = context.createLinearGradient(0, 0, canvas.width, canvas.height);
-  background.addColorStop(0, "#fbf3f2");
-  background.addColorStop(1, "#fffdfa");
-  context.fillStyle = background;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.strokeStyle = "#d4bd80";
-  context.lineWidth = 2;
-  context.strokeRect(42, 42, canvas.width - 84, canvas.height - 84);
-  context.strokeStyle = "#e7dcbf";
-  context.lineWidth = 1;
-  context.strokeRect(54, 54, canvas.width - 108, canvas.height - 108);
-
-  context.textAlign = "center";
-  context.fillStyle = "#66745b";
-  context.font = "italic 30px Georgia";
-  context.fillText("WEDDING ACCESS CARD", 490, 120);
-  context.font = "italic 26px Georgia";
-  context.fillText("Celebrating", 490, 170);
-  context.fillStyle = "#3d4935";
-  fitCardText(context, coupleNames, 490, 235, 770, 57, 34, "Georgia", "normal");
-  context.strokeStyle = "#d4bd80";
-  context.beginPath();
-  context.moveTo(250, 270);
-  context.lineTo(730, 270);
-  context.stroke();
-  context.fillStyle = "#66745b";
-  fitCardText(context, eventName, 490, 310, 770, 30, 22, "Georgia", "italic");
-  context.font = "24px Georgia";
-  context.fillText(eventDate, 490, 350);
-  fitCardText(context, eventVenue, 490, 385, 770, 24, 18, "Georgia");
-  context.font = "600 21px Arial";
-  context.fillText("HONOURED GUEST", 490, 445);
-  context.fillStyle = "#332a28";
-  fitCardText(context, guest.full_name, 490, 500, 770, 48, 30, "Georgia", "italic");
-
-  context.fillStyle = "#ffffff";
-  context.fillRect(940, 150, 350, 350);
-  context.strokeStyle = "#d4bd80";
-  context.lineWidth = 2;
-  context.strokeRect(940, 150, 350, 350);
+  const backgroundImage = new window.Image();
+  backgroundImage.src = "/image.png";
+  await backgroundImage.decode();
+  context.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
 
   const qrImage = new window.Image();
   qrImage.src = qr;
   await qrImage.decode();
-  context.drawImage(qrImage, 958, 168, 314, 314);
-
-  context.textAlign = "center";
-  context.fillStyle = "#66745b";
-  context.font = "italic 23px Georgia";
-  context.fillText("Scan for entry", 1115, 535);
-  context.fillText("Please present this card at the entrance", 490, 592);
+  context.drawImage(qrImage, 80, 100, 120, 120);
 
   return canvas.toDataURL("image/png");
-}
-
-function fitCardText(
-  context: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  fontSize: number,
-  minFontSize: number,
-  fontFamily = "Arial",
-  fontStyle = "normal",
-) {
-  let size = fontSize;
-  context.font = `${fontStyle} ${size}px ${fontFamily}`;
-  while (context.measureText(text).width > maxWidth && size > minFontSize) {
-    size -= 2;
-    context.font = `${fontStyle} ${size}px ${fontFamily}`;
-  }
-  context.fillText(text, x, y, maxWidth);
 }

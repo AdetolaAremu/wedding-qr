@@ -50,14 +50,6 @@ export default async function GuestsPage({
         </section>
         <GuestManager
           eventId={event.id}
-          eventName={event.name}
-          coupleNames={event.couple_names}
-          eventDate={new Intl.DateTimeFormat("en-NG", {
-            dateStyle: "medium",
-            timeStyle: "short",
-            timeZone: event.timezone,
-          }).format(new Date(event.starts_at))}
-          eventVenue={event.venue}
           invitees={invitees.invitees}
           pagination={invitees.pagination}
           initialFilters={filters}

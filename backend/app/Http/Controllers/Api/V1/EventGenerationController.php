@@ -38,7 +38,7 @@ class EventGenerationController extends Controller
         Gate::authorize('view', $event);
         abort_unless($generation->event_id === $event->id && $generation->output_path, 404);
 
-        return response()->download(Storage::disk('local')->path($generation->output_path), "invitation-cards-{$event->id}.zip");
+        return response()->download(Storage::disk('local')->path($generation->output_path), "personalized-invitations-{$event->id}.zip");
     }
 
     public function regenerate(Request $request, Event $event, Invitation $invitation, RegenerateInvitationAction $regenerate): JsonResponse

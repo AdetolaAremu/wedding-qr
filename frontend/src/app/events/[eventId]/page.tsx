@@ -91,7 +91,7 @@ export default async function EventPage({
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["Guests", "Manage names, categories and invitations"],
-            ["Invitations", "Generate cards and QR codes"],
+            ["Invitations", "Add unique QR codes to invitations"],
             ["Officers", "Assign venue access teams"],
             ["Reports", "Monitor live attendance"],
           ].map(([title, description]) => (

@@ -30,7 +30,6 @@ class EventCardTemplateController extends Controller
         $template = $save->handle($event, $request->file('background'), [
             'width' => 906,
             'height' => 1280,
-            'name' => ['x' => $request->integer('name_x'), 'y' => $request->integer('name_y')],
             'qr' => ['x' => $request->integer('qr_x'), 'y' => $request->integer('qr_y'), 'size' => $request->integer('qr_size')],
         ]);
 

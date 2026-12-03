@@ -39,7 +39,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
             'background_path' => 'default:image.png',
             'layout' => $this->defaultLayout(),
         ]);
-        $zipPath = "generations/{$generation->event_id}/cards-{$generation->id}.zip";
+        $zipPath = "generations/{$generation->event_id}/invitations-{$generation->id}.zip";
         Storage::disk('local')->makeDirectory(dirname($zipPath));
         $zip = new ZipArchive;
         $zip->open(Storage::disk('local')->path($zipPath), ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -48,7 +48,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         foreach (Invitee::query()->whereKey($this->inviteeIds)->get() as $invitee) {
             try {
                 $result = $generateInvitation->handle($generation->creator, $generation->event, $invitee);
-                $png = $this->renderCard($template, $invitee->full_name, $result['token']);
+                $png = $this->renderInvitation($template, $result['token']);
                 $filename = $result['invitation']->reference.'-'.$this->safeName($invitee->full_name).'.png';
                 $zip->addFromString($filename, $png);
                 $zip->addFromString(str_replace('.png', '.pdf', $filename), $this->renderPdf($png));
@@ -72,10 +72,10 @@ class GenerateInvitationCardsJob implements ShouldQueue
     /** @return array<string, mixed> */
     private function defaultLayout(): array
     {
-        return ['width' => 906, 'height' => 1280, 'name' => ['x' => 453, 'y' => 940], 'qr' => ['x' => 625, 'y' => 985, 'size' => 210]];
+        return ['width' => 906, 'height' => 1280, 'qr' => ['x' => 80, 'y' => 100, 'size' => 120]];
     }
 
-    private function renderCard(CardTemplate $template, string $name, string $token): string
+    private function renderInvitation(CardTemplate $template, string $token): string
     {
         $background = $template->background_path === 'default:image.png'
             ? base_path('../frontend/public/image.png')
@@ -83,13 +83,9 @@ class GenerateInvitationCardsJob implements ShouldQueue
         $canvas = imagecreatefromstring((string) file_get_contents($background));
         $layout = $template->layout;
         $qrSize = (int) $layout['qr']['size'];
-        $qrResult = (new PngWriter)->write(new QrCode(data: $token, errorCorrectionLevel: ErrorCorrectionLevel::High, size: $qrSize, margin: 8));
+        $qrResult = (new PngWriter)->write(new QrCode(data: $token, errorCorrectionLevel: ErrorCorrectionLevel::High, size: $qrSize, margin: 3));
         $qr = imagecreatefromstring($qrResult->getString());
-        $white = imagecolorallocatealpha($canvas, 255, 255, 255, 12);
-        imagefilledrectangle($canvas, (int) $layout['qr']['x'] - 12, (int) $layout['qr']['y'] - 45, (int) $layout['qr']['x'] + $qrSize + 12, (int) $layout['qr']['y'] + $qrSize + 28, $white);
         imagecopy($canvas, $qr, (int) $layout['qr']['x'], (int) $layout['qr']['y'], 0, 0, imagesx($qr), imagesy($qr));
-        $ink = imagecolorallocate($canvas, 48, 44, 42);
-        imagestring($canvas, 5, (int) $layout['qr']['x'], (int) $layout['qr']['y'] - 38, mb_strimwidth($name, 0, 30, '…'), $ink);
         ob_start();
         imagepng($canvas, null, 9);
         $png = (string) ob_get_clean();
