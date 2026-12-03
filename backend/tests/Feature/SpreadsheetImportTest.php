@@ -129,8 +129,8 @@ class SpreadsheetImportTest extends TestCase
 
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getActiveSheet()->fromArray([
-            ['full_name', 'phone', 'category', 'table_number'],
-            ['Grace Hopper', '+2348000000004', 'Family', '14'],
+            ['full_name', 'phone', 'category', 'table_number', 'Submission Date'],
+            ['Grace Hopper', '+2348000000004', 'Family', '14', 46358],
         ]);
         $path = tempnam(sys_get_temp_dir(), 'guest-import-');
         (new Xlsx($spreadsheet))->save($path);
@@ -144,11 +144,24 @@ class SpreadsheetImportTest extends TestCase
                 true,
             );
 
-            $this->actingAs($administrator)
+            $preview = $this->actingAs($administrator)
                 ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
                 ->assertCreated()
                 ->assertJsonPath('data.summary.valid', 1)
-                ->assertJsonPath('data.rows.0.data.full_name', 'Grace Hopper');
+                ->assertJsonPath('data.rows.0.data.full_name', 'Grace Hopper')
+                ->assertJsonPath('data.rows.0.data.submitted_at', '2026-12-02 00:00:00');
+
+            $jobId = $preview->json('data.id');
+            $this->actingAs($administrator)
+                ->postJson("/api/v1/events/{$event->id}/imports/{$jobId}/confirm")
+                ->assertOk()
+                ->assertJsonPath('data.status', 'completed');
+
+            $this->assertDatabaseHas('invitees', [
+                'event_id' => $event->id,
+                'full_name' => 'Grace Hopper',
+                'submitted_at' => '2026-12-02 00:00:00',
+            ]);
         } finally {
             if (is_string($path) && file_exists($path)) {
                 unlink($path);

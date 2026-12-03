@@ -15,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class PreviewImportAction
 {
@@ -168,7 +169,11 @@ class PreviewImportAction
         foreach ($headers as $index => $header) {
             if (is_string($header) && array_key_exists($header, $data)) {
                 $value = $values[$index] ?? null;
-                $data[$header] = $value === null ? null : trim((string) $value);
+                $data[$header] = $value === null
+                    ? null
+                    : ($header === 'submitted_at' && is_numeric($value)
+                        ? Date::excelToDateTimeObject((float) $value)->format('Y-m-d H:i:s')
+                        : trim((string) $value));
             }
         }
 

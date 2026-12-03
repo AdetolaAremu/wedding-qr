@@ -48,7 +48,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         foreach (Invitee::query()->whereKey($this->inviteeIds)->get() as $invitee) {
             try {
                 $result = $generateInvitation->handle($generation->creator, $generation->event, $invitee);
-                $png = $this->renderCard($template, $invitee->full_name, $result['invitation']->reference, $result['token']);
+                $png = $this->renderCard($template, $invitee->full_name, $result['token']);
                 $filename = $result['invitation']->reference.'-'.$this->safeName($invitee->full_name).'.png';
                 $zip->addFromString($filename, $png);
                 $zip->addFromString(str_replace('.png', '.pdf', $filename), $this->renderPdf($png));
@@ -75,7 +75,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         return ['width' => 906, 'height' => 1280, 'name' => ['x' => 453, 'y' => 940], 'qr' => ['x' => 625, 'y' => 985, 'size' => 210]];
     }
 
-    private function renderCard(CardTemplate $template, string $name, string $reference, string $token): string
+    private function renderCard(CardTemplate $template, string $name, string $token): string
     {
         $background = $template->background_path === 'default:image.png'
             ? base_path('../frontend/public/image.png')
@@ -90,7 +90,6 @@ class GenerateInvitationCardsJob implements ShouldQueue
         imagecopy($canvas, $qr, (int) $layout['qr']['x'], (int) $layout['qr']['y'], 0, 0, imagesx($qr), imagesy($qr));
         $ink = imagecolorallocate($canvas, 48, 44, 42);
         imagestring($canvas, 5, (int) $layout['qr']['x'], (int) $layout['qr']['y'] - 38, mb_strimwidth($name, 0, 30, '…'), $ink);
-        imagestring($canvas, 3, (int) $layout['qr']['x'], (int) $layout['qr']['y'] + $qrSize + 8, $reference, $ink);
         ob_start();
         imagepng($canvas, null, 9);
         $png = (string) ob_get_clean();
