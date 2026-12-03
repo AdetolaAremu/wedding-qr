@@ -17,7 +17,7 @@ class UpdateInviteeAction
     public function handle(User $actor, Event $event, Invitee $invitee, array $attributes): Invitee
     {
         return DB::transaction(function () use ($actor, $event, $invitee, $attributes): Invitee {
-            $attributes = Arr::only($attributes, ['full_name', 'submitted_at', 'email', 'phone', 'attending', 'comments', 'invited_by', 'whose_guest', 'category', 'table_number']);
+            $attributes = Arr::only($attributes, ['full_name', 'submitted_at', 'email', 'phone', 'attending', 'plus_one', 'comments', 'invited_by', 'whose_guest', 'category', 'table_number']);
             $before = $invitee->only(array_keys($attributes));
             $invitee->update($attributes);
             $this->recordAuditLog->handle($actor, 'invitee.updated', $invitee, [

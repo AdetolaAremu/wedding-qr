@@ -28,10 +28,10 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,phone,category,table_number\n".
-            "Ada Lovelace,+2348000000002,Family,12\n".
-            ",+2348000000003,Friend,13\n".
-            'Existing Guest,+2348000000001,VIP,1',
+            "full_name,phone,plus_one,category,table_number\n".
+            "Ada Lovelace,+2348000000002,Yes,Family,12\n".
+            ",+2348000000003,No,Friend,13\n".
+            'Existing Guest,+2348000000001,No,VIP,1',
         )->mimeType('text/csv');
 
         $preview = $this->actingAs($administrator)
@@ -59,6 +59,7 @@ class SpreadsheetImportTest extends TestCase
             'event_id' => $event->id,
             'full_name' => 'Ada Lovelace',
             'phone' => '2348000000002',
+            'plus_one' => true,
         ]);
         $this->assertDatabaseMissing('invitees', [
             'event_id' => $event->id,
@@ -85,6 +86,24 @@ class SpreadsheetImportTest extends TestCase
         $this->actingAs($officer)
             ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
             ->assertForbidden();
+    }
+
+    public function test_plus_one_must_be_yes_or_no(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+
+        $file = UploadedFile::fake()->createWithContent(
+            'guests.csv',
+            "full_name,plus_one\nAda Lovelace,Maybe",
+        )->mimeType('text/csv');
+
+        $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+            ->assertCreated()
+            ->assertJsonPath('data.summary.invalid', 1)
+            ->assertJsonPath('data.rows.0.errors.plus_one.0', 'Plus one must be Yes or No.');
     }
 
     public function test_guests_with_the_same_name_and_different_phone_numbers_are_valid(): void

@@ -3,6 +3,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+LOCAL_CREDENTIALS.md
 
 # Local editors and AI-agent configuration
 .idea/

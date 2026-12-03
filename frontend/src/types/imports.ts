@@ -6,6 +6,7 @@ export type ImportRow = {
   data: {
     full_name: string | null;
     phone: string | null;
+    plus_one?: string | null;
     category: string | null;
     table_number: string | null;
   };

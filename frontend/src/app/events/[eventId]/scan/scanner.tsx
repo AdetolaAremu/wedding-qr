@@ -1,9 +1,10 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Html5Qrcode as Html5QrcodeType } from "html5-qrcode";
-import { admitGuestManually, admitInvitation, ApiError, searchAdmissionGuests, verifyInvitation } from "@/lib/browser-api";
-import type { AdmissionGuest, AdmissionResult, InvitationVerification } from "@/lib/browser-api";
+import { admitInvitation, ApiError, verifyInvitation } from "@/lib/browser-api";
+import type { AdmissionResult, InvitationVerification } from "@/lib/browser-api";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; eventIsActive: boolean }) {
   const scanner = useRef<Html5QrcodeType | null>(null);
@@ -14,8 +15,7 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
   const [cameraState, setCameraState] = useState<"idle" | "starting" | "running" | "error">("idle");
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [matches, setMatches] = useState<AdmissionGuest[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+  const [confirmAdmission, setConfirmAdmission] = useState(false);
 
   const stopCamera = useCallback(async () => {
     const current = scanner.current;
@@ -80,36 +80,7 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
     setError(null);
     try {
       setAdmission(await admitInvitation(eventId, token, crypto.randomUUID()));
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Unable to admit this guest.");
-    } finally {
-      setIsWorking(false);
-    }
-  }
-
-  async function searchGuests(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get("search") ?? "").trim();
-    if (value.length < 2) return;
-    setIsSearching(true);
-    setError(null);
-    try {
-      setMatches(await searchAdmissionGuests(eventId, value));
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Unable to search for guests.");
-    } finally {
-      setIsSearching(false);
-    }
-  }
-
-  async function admitMatch(match: AdmissionGuest) {
-    setIsWorking(true);
-    setError(null);
-    try {
-      setAdmission(await admitGuestManually(eventId, match.invitation_id));
-      setVerification(null);
-      setMatches([]);
-      await stopCamera();
+      setConfirmAdmission(false);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to admit this guest.");
     } finally {
@@ -128,21 +99,23 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
       ) : null}
 
       {!result ? (
-        <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/5 p-4">
+        <div className="overflow-hidden rounded-3xl border border-gold/25 bg-gradient-to-b from-white/10 to-white/5 p-4 shadow-2xl shadow-black/20">
           <div className="relative min-h-72 overflow-hidden rounded-2xl bg-black/40">
             <div id="qr-reader" className="min-h-72 w-full" />
             {cameraState !== "running" ? (
               <div className="absolute inset-0 grid place-items-center p-6 text-center text-white/55">
-                {cameraState === "starting" ? "Starting rear camera…" : "Start the camera and position the QR code inside the frame."}
+                {cameraState === "starting" ? <div><span className="mx-auto block size-10 animate-spin rounded-full border-2 border-white/20 border-t-gold" /><p className="mt-4">Starting rear camera…</p></div> : <div><span className="mx-auto grid size-16 place-items-center rounded-2xl border border-gold/30 bg-gold/10 text-3xl text-gold">⌗</span><p className="mt-4 font-semibold text-white/70">Camera is ready to scan</p><p className="mt-1 text-xs text-white/35">Place the invitation QR inside the frame</p></div>}
               </div>
             ) : null}
           </div>
-          <button className="mt-4 w-full rounded-xl bg-wine px-5 py-3 font-semibold disabled:opacity-40" disabled={!eventIsActive || cameraState === "starting"} onClick={() => void startCamera()} type="button">
-            {cameraState === "running" ? "Restart camera" : "Scan QR code"}
+          <button className="mt-4 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-gold px-6 py-4 text-lg font-black text-ink shadow-lg shadow-gold/15 transition active:scale-[0.98] disabled:opacity-40" disabled={!eventIsActive || cameraState === "starting"} onClick={() => void startCamera()} type="button">
+            <span className="text-2xl">⌗</span>{cameraState === "running" ? "Restart QR scanner" : "Scan guest QR code"}
           </button>
+          <p className="mt-3 text-center text-xs text-white/35">The guest will not be admitted until you confirm their details.</p>
         </div>
       ) : (
         <div className={`rounded-3xl border p-6 ${admission?.admitted ? "border-sage/40 bg-sage/10" : alreadyUsed || !successful ? "border-wine/40 bg-wine/10" : "border-gold/40 bg-white/5"}`}>
+          <div className={`mb-4 grid size-14 place-items-center rounded-full text-2xl font-black ${admission?.admitted ? "bg-sage text-white" : alreadyUsed || !successful ? "bg-wine text-white" : "bg-gold text-ink"}`}>{admission?.admitted ? "✓" : alreadyUsed || !successful ? "!" : "✓"}</div>
           <p className="text-xs font-bold tracking-[0.2em] text-white/50 uppercase">
             {admission?.admitted ? "Admitted" : alreadyUsed ? "Already used" : verification?.valid ? "Valid invitation" : "Entry denied"}
           </p>
@@ -152,14 +125,15 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
           <div className="mt-4 flex flex-wrap gap-2 text-sm text-white/60">
             {result.category ? <span className="rounded-full bg-white/10 px-3 py-1">{result.category}</span> : null}
             {result.table_number ? <span className="rounded-full bg-white/10 px-3 py-1">Table {result.table_number}</span> : null}
+            {verification?.admission_allowance ? <span className="rounded-full bg-gold/15 px-3 py-1 font-bold text-gold">{verification.admission_allowance === 2 ? "Guest +1" : "1 person"}</span> : null}
           </div>
           <div className="mt-6 flex gap-3">
             {verification?.valid && !verification.admitted && !admission ? (
-              <button className="flex-1 rounded-xl bg-sage px-5 py-3 font-bold text-ink disabled:opacity-50" disabled={isWorking} onClick={() => void admit()} type="button">
-                {isWorking ? "Admitting…" : "Admit guest"}
+              <button className="flex min-h-16 flex-[1.35] items-center justify-center gap-2 rounded-2xl bg-[#9bc77c] px-6 py-4 text-lg font-black text-ink shadow-lg shadow-sage/20 ring-2 ring-white/10 transition active:scale-[0.98] disabled:opacity-50" disabled={isWorking} onClick={() => setConfirmAdmission(true)} type="button">
+                <span className="text-2xl">✓</span>{isWorking ? "Admitting…" : "Admit this guest"}
               </button>
             ) : null}
-            <button className="flex-1 rounded-xl border border-white/20 px-5 py-3 font-semibold" onClick={() => void startCamera()} type="button">Scan next</button>
+            <button className="flex-1 rounded-2xl border border-white/20 px-5 py-4 font-semibold" onClick={() => void startCamera()} type="button">Scan next</button>
           </div>
         </div>
       )}
@@ -167,25 +141,8 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
       {isWorking && !result ? <p className="text-center text-sm text-white/50">Checking invitation…</p> : null}
       {error ? <p className="rounded-xl bg-wine/20 p-4 text-sm text-white">{error}</p> : null}
 
-      <form className="flex gap-2" onSubmit={searchGuests}>
-        <input className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none placeholder:text-white/30" name="search" placeholder="Search name, phone or reference" />
-        <button className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold disabled:opacity-50" disabled={isSearching} type="submit">{isSearching ? "Searching…" : "Search"}</button>
-      </form>
-      {matches.length ? (
-        <div className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-3">
-          {matches.map((match) => (
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-black/20 p-3" key={match.invitation_id}>
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{match.guest_name}</p>
-                <p className="truncate text-xs text-white/45">{[match.phone, match.reference, match.table_number ? `Table ${match.table_number}` : null].filter(Boolean).join(" · ")}</p>
-              </div>
-              <button className="shrink-0 rounded-lg bg-sage px-3 py-2 text-xs font-bold text-ink disabled:opacity-40" disabled={match.admitted || match.status !== "active" || isWorking || !eventIsActive} onClick={() => void admitMatch(match)} type="button">
-                {match.admitted ? "Admitted" : match.status !== "active" ? "Cancelled" : "Admit"}
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <ConfirmDialog busy={isWorking} confirmLabel={verification?.admission_allowance === 2 ? "Admit guest +1" : "Admit guest"} description={`${verification?.guest_name ?? "This guest"}${verification?.admission_allowance === 2 ? " and one additional guest" : ""} will be recorded as admitted. This QR invitation cannot be admitted again after confirmation.`} onCancel={() => setConfirmAdmission(false)} onConfirm={() => void admit()} open={confirmAdmission} title={verification?.admission_allowance === 2 ? "Admit 2 people?" : "Confirm guest admission?"} tone="primary" />
+
     </section>
   );
 }

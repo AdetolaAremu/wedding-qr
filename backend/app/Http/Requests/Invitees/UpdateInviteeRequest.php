@@ -23,6 +23,7 @@ class UpdateInviteeRequest extends FormRequest
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:50'],
             'attending' => ['sometimes', 'nullable', 'boolean'],
+            'plus_one' => ['sometimes', 'boolean'],
             'comments' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'invited_by' => ['sometimes', 'nullable', 'string', 'max:255'],
             'whose_guest' => ['sometimes', 'nullable', 'string', 'max:255'],

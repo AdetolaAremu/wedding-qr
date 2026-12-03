@@ -189,6 +189,7 @@ export async function saveInvitee(
         phone: input.phone || null,
         category: input.category || null,
         table_number: input.table_number || null,
+        plus_one: input.plus_one,
       }),
     },
   );
@@ -283,6 +284,7 @@ export type AdmissionResult = {
   category: string | null;
   table_number: string | null;
   admitted_at: string | null;
+  party_size: number;
 };
 
 export async function verifyInvitation(
@@ -324,6 +326,8 @@ export type AdmissionGuest = {
   phone: string | null;
   category: string | null;
   table_number: string | null;
+  plus_one: boolean;
+  admission_allowance: number;
   status: "active" | "cancelled";
   admitted: boolean;
   admitted_at: string | null;
@@ -334,6 +338,7 @@ export type AdmissionDashboard = {
     active_guests: number;
     invitations_issued: number;
     admitted: number;
+    people_admitted: number;
     remaining: number;
     rejected_attempts: number;
   };
@@ -427,6 +432,7 @@ export type AdmissionReportRow = {
   officer_name: string | null;
   entrance: string | null;
   method: "qr" | "manual";
+  party_size: number | null;
   outcome: "admitted" | "rejected";
   reason: string | null;
   attempted_at: string;

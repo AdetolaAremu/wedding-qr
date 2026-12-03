@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import { ApiError, cancelInvitee, generateInvitation, regenerateInvitation, saveInvitee } from "@/lib/browser-api";
 import type { GeneratedInvitation } from "@/lib/browser-api";
 import type { Invitee, InviteePagination } from "@/types/invitees";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 export function GuestManager({
   eventId,
@@ -23,6 +24,8 @@ export function GuestManager({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Invitee | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Invitee | null>(null);
+  const [confirmRegeneration, setConfirmRegeneration] = useState(false);
   const [card, setCard] = useState<{ guest: Invitee; invitation: GeneratedInvitation; image: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +42,7 @@ export function GuestManager({
         phone: String(data.get("phone") ?? ""),
         category: String(data.get("category") ?? ""),
         table_number: String(data.get("table_number") ?? ""),
+        plus_one: data.get("plus_one") === "yes",
       }, editing?.id);
       form.reset();
       setEditing(null);
@@ -51,11 +55,11 @@ export function GuestManager({
   }
 
   async function cancel(invitee: Invitee) {
-    if (!window.confirm(`Cancel ${invitee.full_name}'s invitation? This cannot be undone.`)) return;
     setPendingId(invitee.id);
     setError(null);
     try {
       await cancelInvitee(eventId, invitee.id);
+      setCancelTarget(null);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to update guest.");
@@ -74,7 +78,7 @@ export function GuestManager({
         margin: 2,
         width: 720,
       });
-      const image = await createInvitationImage(qr);
+      const image = await createInvitationImage(qr, `${invitee.full_name}${invitee.plus_one ? " +1" : ""}`);
       setCard({ guest: invitee, invitation, image });
       router.refresh();
     } catch (caught) {
@@ -85,13 +89,14 @@ export function GuestManager({
   }
 
   async function regenerateCard() {
-    if (!card || !window.confirm("Regenerate this QR code? The previous QR will stop working immediately.")) return;
+    if (!card) return;
     setPendingId(card.guest.id);
     try {
       const invitation = await regenerateInvitation(eventId, card.invitation.id);
       const qr = await QRCode.toDataURL(invitation.token, { errorCorrectionLevel: "H", margin: 2, width: 720 });
-      const image = await createInvitationImage(qr);
+      const image = await createInvitationImage(qr, `${card.guest.full_name}${card.guest.plus_one ? " +1" : ""}`);
       setCard({ ...card, invitation, image });
+      setConfirmRegeneration(false);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to regenerate this invitation.");
     } finally {
@@ -132,6 +137,7 @@ export function GuestManager({
         <input className={inputClass} name="phone" defaultValue={editing?.phone ?? ""} key={`phone-${editing?.id ?? "new"}`} placeholder="Phone number" />
         <input className={inputClass} name="category" defaultValue={editing?.category ?? ""} key={`category-${editing?.id ?? "new"}`} placeholder="Category, e.g. Family" />
         <input className={inputClass} name="table_number" defaultValue={editing?.table_number ?? ""} key={`table-${editing?.id ?? "new"}`} placeholder="Table number" />
+        <select className={inputClass} defaultValue={editing?.plus_one ? "yes" : "no"} key={`plus-one-${editing?.id ?? "new"}`} name="plus_one"><option value="no">Plus one: No</option><option value="yes">Plus one: Yes</option></select>
         {error ? <p className="text-sm text-wine">{error}</p> : null}
         <div className="flex gap-3">
           <button className="flex-1 rounded-xl bg-wine px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={isSubmitting} type="submit">
@@ -160,7 +166,7 @@ export function GuestManager({
           <article className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-ink/10 bg-white/65 p-5" key={invitee.id}>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-ink">{invitee.full_name}</h3>
+                <h3 className="font-semibold text-ink">{invitee.full_name}{invitee.plus_one ? " +1" : ""}</h3>
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${invitee.status === "active" ? "bg-sage/10 text-sage" : "bg-wine/10 text-wine"}`}>{invitee.status}</span>
               </div>
               <p className="mt-1 text-sm text-ink/50">
@@ -175,7 +181,7 @@ export function GuestManager({
               ) : null}
               <button className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink/60" onClick={() => setEditing(invitee)} type="button">Edit</button>
               {invitee.status === "active" ? (
-                <button className="rounded-lg border border-wine/20 px-3 py-2 text-sm font-semibold text-wine disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => cancel(invitee)} type="button">
+                <button className="rounded-lg border border-wine/20 px-3 py-2 text-sm font-semibold text-wine disabled:opacity-50" disabled={pendingId === invitee.id} onClick={() => setCancelTarget(invitee)} type="button">
                   {pendingId === invitee.id ? "Cancelling…" : "Cancel guest"}
                 </button>
               ) : null}
@@ -209,18 +215,21 @@ export function GuestManager({
             />
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <a className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white" download={`wedding-invitation-${card.guest.id}.png`} href={card.image}>Download invitation</a>
-              <button className="rounded-xl border border-[#d7c28f] px-4 py-3 text-sm font-semibold text-[#536246]" onClick={() => void regenerateCard()} type="button">Regenerate</button>
+              <button className="rounded-xl border border-[#d7c28f] px-4 py-3 text-sm font-semibold text-[#536246]" onClick={() => setConfirmRegeneration(true)} type="button">Regenerate</button>
               <button className="rounded-xl border border-[#d9d2c8] px-4 py-3 text-sm font-semibold text-[#514841]" onClick={() => setCard(null)} type="button">Close</button>
             </div>
           </section>
         </div>
       ) : null}
+      <ConfirmDialog busy={cancelTarget ? pendingId === cancelTarget.id : false} confirmLabel="Cancel invitation" description={cancelTarget ? `${cancelTarget.full_name}'s invitation will stop working immediately and the guest can no longer be admitted. This cannot be undone.` : ""} onCancel={() => setCancelTarget(null)} onConfirm={() => { if (cancelTarget) void cancel(cancelTarget); }} open={cancelTarget !== null} title="Cancel this guest?" tone="danger" />
+      <ConfirmDialog busy={card ? pendingId === card.guest.id : false} confirmLabel="Regenerate QR" description="The current QR code will stop working immediately. Only the newly generated invitation can be used for admission." onCancel={() => setConfirmRegeneration(false)} onConfirm={() => void regenerateCard()} open={confirmRegeneration} title="Regenerate this QR code?" tone="danger" />
     </div>
   );
 }
 
 async function createInvitationImage(
   qr: string,
+  guestLabel: string,
 ): Promise<string> {
   const canvas = document.createElement("canvas");
   canvas.width = 906;
@@ -232,6 +241,10 @@ async function createInvitationImage(
   backgroundImage.src = "/image.png";
   await backgroundImage.decode();
   context.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#302c2a";
+  context.font = "600 13px Arial";
+  context.textAlign = "left";
+  context.fillText(guestLabel.slice(0, 25), 80, 91, 180);
 
   const qrImage = new window.Image();
   qrImage.src = qr;

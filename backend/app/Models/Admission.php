@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['event_id', 'invitation_id', 'officer_id', 'method', 'entrance', 'admitted_at', 'idempotency_key'])]
+#[Fillable(['event_id', 'invitation_id', 'officer_id', 'method', 'party_size', 'entrance', 'admitted_at', 'idempotency_key'])]
 class Admission extends Model
 {
     /** @use HasFactory<AdmissionFactory> */
@@ -36,6 +36,6 @@ class Admission extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['method' => AdmissionMethod::class, 'admitted_at' => 'datetime'];
+        return ['method' => AdmissionMethod::class, 'party_size' => 'integer', 'admitted_at' => 'datetime'];
     }
 }

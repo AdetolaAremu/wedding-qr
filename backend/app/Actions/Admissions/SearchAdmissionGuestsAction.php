@@ -30,6 +30,8 @@ class SearchAdmissionGuestsAction
                 'phone' => $invitation->invitee->phone,
                 'category' => $invitation->invitee->category,
                 'table_number' => $invitation->invitee->table_number,
+                'plus_one' => $invitation->invitee->plus_one,
+                'admission_allowance' => $invitation->invitee->plus_one ? 2 : 1,
                 'status' => $invitation->status->value,
                 'admitted' => $invitation->admission !== null,
                 'admitted_at' => $invitation->admission?->admitted_at?->toIso8601String(),

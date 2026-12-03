@@ -18,6 +18,7 @@ class InviteeResource extends JsonResource
             'email' => $this->email,
             'phone' => $this->phone,
             'attending' => $this->attending,
+            'plus_one' => $this->plus_one,
             'comments' => $this->comments,
             'invited_by' => $this->invited_by,
             'whose_guest' => $this->whose_guest,

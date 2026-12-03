@@ -23,6 +23,7 @@ class StoreInviteeRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'attending' => ['nullable', 'boolean'],
+            'plus_one' => ['sometimes', 'boolean'],
             'comments' => ['nullable', 'string', 'max:2000'],
             'invited_by' => ['nullable', 'string', 'max:255'],
             'whose_guest' => ['nullable', 'string', 'max:255'],

@@ -1,0 +1,34 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('invitees', function (Blueprint $table) {
+            $table->boolean('plus_one')->default(false)->after('attending');
+        });
+        Schema::table('admissions', function (Blueprint $table) {
+            $table->unsignedSmallInteger('party_size')->default(1)->after('method');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('admissions', function (Blueprint $table) {
+            $table->dropColumn('party_size');
+        });
+        Schema::table('invitees', function (Blueprint $table) {
+            $table->dropColumn('plus_one');
+        });
+    }
+};

@@ -85,6 +85,11 @@ class PreviewImportAction
                 $errors['full_name'] = ['Full name must not exceed 255 characters.'];
             }
 
+            $plusOne = mb_strtolower(trim((string) ($data['plus_one'] ?? '')));
+            if (! in_array($plusOne, ['', 'yes', 'no'], true)) {
+                $errors['plus_one'] = ['Plus one must be Yes or No.'];
+            }
+
             foreach (['email', 'phone', 'invited_by', 'whose_guest', 'category', 'table_number'] as $field) {
                 if (mb_strlen((string) ($data[$field] ?? '')) > 255) {
                     $errors[$field] = [ucfirst(str_replace('_', ' ', $field)).' must not exceed 255 characters.'];
@@ -147,6 +152,7 @@ class PreviewImportAction
                 'submission_date', 'submitted_at', 'timestamp' => 'submitted_at',
                 'email', 'email_address' => 'email',
                 'will_you_be_attending', 'attending', 'rsvp' => 'attending',
+                'plus_one', 'plus_1', 'bringing_a_plus_one', 'will_you_bring_a_plus_one' => 'plus_one',
                 'comments_questions_or_special_needs', 'comments', 'special_needs' => 'comments',
                 'have_you_been_invited_by_the_brides_family_or_the_grooms_family', 'invited_by' => 'invited_by',
                 'whose_guest', 'host' => 'whose_guest',
@@ -165,7 +171,7 @@ class PreviewImportAction
      */
     private function mapRow(array $headers, array $values): array
     {
-        $data = ['full_name' => null, 'submitted_at' => null, 'email' => null, 'phone' => null, 'attending' => null, 'comments' => null, 'invited_by' => null, 'whose_guest' => null, 'category' => null, 'table_number' => null];
+        $data = ['full_name' => null, 'submitted_at' => null, 'email' => null, 'phone' => null, 'attending' => null, 'plus_one' => null, 'comments' => null, 'invited_by' => null, 'whose_guest' => null, 'category' => null, 'table_number' => null];
         foreach ($headers as $index => $header) {
             if (is_string($header) && array_key_exists($header, $data)) {
                 $value = $values[$index] ?? null;

@@ -4,12 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, transitionEvent } from "@/lib/browser-api";
 import type { EventRecord, EventStatus } from "@/types/events";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type TargetStatus = Exclude<EventStatus, "draft">;
 
 export function LifecycleControls({ event }: { event: EventRecord }) {
   const router = useRouter();
   const [pendingStatus, setPendingStatus] = useState<TargetStatus | null>(null);
+  const [confirmation, setConfirmation] = useState<TargetStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const actions: Array<{ label: string; target: TargetStatus; tone: string }> = [];
@@ -25,15 +27,12 @@ export function LifecycleControls({ event }: { event: EventRecord }) {
   }
 
   async function changeStatus(target: TargetStatus) {
-    if (target === "cancelled" && !window.confirm("Cancel this event? This status is final.")) {
-      return;
-    }
-
     setPendingStatus(target);
     setError(null);
 
     try {
       await transitionEvent(event.id, target);
+      setConfirmation(null);
       router.refresh();
     } catch (caughtError) {
       setError(caughtError instanceof ApiError ? caughtError.message : "Unable to update the event status.");
@@ -54,7 +53,7 @@ export function LifecycleControls({ event }: { event: EventRecord }) {
             className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${action.tone}`}
             disabled={pendingStatus !== null}
             key={action.target}
-            onClick={() => changeStatus(action.target)}
+            onClick={() => setConfirmation(action.target)}
             type="button"
           >
             {pendingStatus === action.target ? "Updating…" : action.label}
@@ -62,6 +61,16 @@ export function LifecycleControls({ event }: { event: EventRecord }) {
         ))}
       </div>
       {error ? <p className="text-sm text-wine">{error}</p> : null}
+      <ConfirmDialog
+        busy={pendingStatus !== null}
+        confirmLabel={confirmation === "active" ? "Activate event" : confirmation === "completed" ? "Complete event" : "Cancel event"}
+        description={confirmation === "active" ? "Access officers will immediately be able to verify invitations and admit guests. Confirm that invitations and officer assignments are ready." : confirmation === "completed" ? "Admissions will stop and the event will be marked complete. This lifecycle change is final." : "Admissions will stop and the event will be cancelled. This lifecycle change is final and cannot be undone."}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => { if (confirmation) void changeStatus(confirmation); }}
+        open={confirmation !== null}
+        title={confirmation === "active" ? "Activate this event?" : confirmation === "completed" ? "Complete this event?" : "Cancel this event?"}
+        tone={confirmation === "cancelled" ? "danger" : "primary"}
+      />
     </div>
   );
 }

@@ -14,7 +14,7 @@ class GetAdmissionReportAction
     public function handle(Event $event, array $filters): Collection
     {
         return $event->admissionAttempts()
-            ->with(['invitation.invitee', 'officer'])
+            ->with(['invitation.invitee', 'invitation.admission', 'officer'])
             ->when($filters['from'] ?? null, fn (Builder $query, string $from) => $query->where('attempted_at', '>=', $from))
             ->when($filters['to'] ?? null, fn (Builder $query, string $to) => $query->where('attempted_at', '<=', $to))
             ->when($filters['officer_id'] ?? null, fn (Builder $query, int $id) => $query->where('officer_id', $id))
@@ -32,6 +32,7 @@ class GetAdmissionReportAction
                 'entrance' => $attempt->entrance,
                 'method' => $attempt->method->value,
                 'outcome' => $attempt->outcome->value,
+                'party_size' => $attempt->invitation?->admission?->party_size,
                 'reason' => $attempt->reason,
                 'attempted_at' => $attempt->attempted_at->toIso8601String(),
             ]);

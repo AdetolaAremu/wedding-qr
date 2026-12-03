@@ -4,6 +4,7 @@ import { ChangeEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, confirmGuestImport, uploadGuestImport } from "@/lib/browser-api";
 import type { ImportJob } from "@/types/imports";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 export function ImportWizard({ eventId }: { eventId: number }) {
   const router = useRouter();
@@ -12,6 +13,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
   const [isUploading, setIsUploading] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmImport, setConfirmImport] = useState(false);
 
   async function upload() {
     if (!file) return;
@@ -33,6 +35,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
     try {
       const completed = await confirmGuestImport(eventId, job.id);
       setJob(completed);
+      setConfirmImport(false);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to confirm the import.");
@@ -50,7 +53,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
       <section className="rounded-2xl border border-ink/10 bg-white/65 p-6">
         <h2 className="font-serif text-2xl text-ink">1. Choose a spreadsheet</h2>
         <p className="mt-2 text-sm leading-6 text-ink/50">
-          Use columns: <strong>full_name</strong>, <strong>phone</strong>, <strong>category</strong>, and <strong>table_number</strong>. Name can be abbreviated to name or guest_name.
+          Use columns: <strong>full_name</strong>, <strong>phone</strong>, <strong>plus_one</strong>, <strong>category</strong>, and <strong>table_number</strong>. Enter only <strong>Yes</strong> or <strong>No</strong> under plus_one.
         </p>
         <a
           className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"
@@ -97,7 +100,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
             <button
               className="w-fit rounded-xl bg-wine px-5 py-3 font-semibold text-white disabled:opacity-50"
               disabled={job.summary.valid === 0 || isConfirming}
-              onClick={confirm}
+              onClick={() => setConfirmImport(true)}
               type="button"
             >
               {isConfirming ? "Importing…" : `Import ${job.summary.valid} valid guest${job.summary.valid === 1 ? "" : "s"}`}
@@ -135,7 +138,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
                       </td>
                       <td className="px-4 py-3 text-ink/55">
                         {Object.values(row.errors).flat().join(" ") ||
-                          [row.data.phone, row.data.category, row.data.table_number ? `Table ${row.data.table_number}` : null].filter(Boolean).join(" · ") ||
+                          [row.data.phone, row.data.plus_one ? `Plus one: ${row.data.plus_one}` : null, row.data.category, row.data.table_number ? `Table ${row.data.table_number}` : null].filter(Boolean).join(" · ") ||
                           "—"}
                       </td>
                     </tr>
@@ -144,6 +147,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
               </table>
             </div>
           ) : null}
+          <ConfirmDialog busy={isConfirming} confirmLabel={`Import ${job.summary.valid} guests`} description={`${job.summary.valid} valid spreadsheet rows will be added to this event. Invalid and duplicate rows will be skipped.`} onCancel={() => setConfirmImport(false)} onConfirm={() => void confirm()} open={confirmImport} title="Confirm guest import?" tone="primary" />
         </section>
       ) : null}
     </div>

@@ -34,7 +34,8 @@ export function LiveAdmissionDashboard({ eventId }: { eventId: number }) {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Metric label="Invited" value={dashboard.summary.invitations_issued} />
-        <Metric label="Admitted" value={dashboard.summary.admitted} />
+        <Metric label="Invitations used" value={dashboard.summary.admitted} />
+        <Metric label="People admitted" value={dashboard.summary.people_admitted} />
         <Metric label="Remaining" value={dashboard.summary.remaining} />
         <Metric label="Rejected" value={dashboard.summary.rejected_attempts} />
       </div>
