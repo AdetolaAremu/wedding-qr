@@ -84,6 +84,12 @@ class PreviewImportAction
             if (mb_strlen($name) > 255) {
                 $errors['full_name'] = ['Full name must not exceed 255 characters.'];
             }
+            if ($phone === '') {
+                $errors['phone'] = ['Phone number is required.'];
+            }
+            if (trim((string) ($data['invited_by'] ?? '')) === '') {
+                $errors['invited_by'] = ['Invited by is required.'];
+            }
 
             $plusOne = mb_strtolower(trim((string) ($data['plus_one'] ?? '')));
             if (! in_array($plusOne, ['', 'yes', 'no'], true)) {

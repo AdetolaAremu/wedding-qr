@@ -52,8 +52,8 @@ class BulkGenerationTest extends TestCase
         $this->assertDatabaseCount('invitations', 2);
         $zip = new ZipArchive;
         $zip->open(Storage::disk('local')->path($generation->output_path));
-        $this->assertSame(4, $zip->numFiles);
-        $this->assertStringEndsWith('.png', $zip->getNameIndex(0));
+        $this->assertSame(2, $zip->numFiles);
+        $this->assertStringEndsWith('.pdf', $zip->getNameIndex(0));
         $this->assertStringEndsWith('.pdf', $zip->getNameIndex(1));
         $zip->close();
     }

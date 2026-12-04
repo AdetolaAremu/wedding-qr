@@ -61,7 +61,7 @@ class InviteeManagementTest extends TestCase
         Invitation::factory()->for($event)->for($invitee)->create(['reference' => 'WED-ABC123']);
         Invitee::factory()->for($event)->create(['full_name' => 'Another Guest']);
 
-        foreach (['Grace', '811111', 'abc123'] as $search) {
+        foreach (['Grace', '08111111111', '811111', 'abc123'] as $search) {
             $this->actingAs($administrator)
                 ->getJson("/api/v1/events/{$event->id}/invitees?search={$search}&category=VIP&table_number=A1")
                 ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $invitee->id);

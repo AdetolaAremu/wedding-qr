@@ -53,7 +53,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
       <section className="rounded-2xl border border-ink/10 bg-white/65 p-6">
         <h2 className="font-serif text-2xl text-ink">1. Choose a spreadsheet</h2>
         <p className="mt-2 text-sm leading-6 text-ink/50">
-          Use the Excel template to match column names. Choose <strong>Bride Family</strong> or <strong>Groom Family</strong> from the invited_by dropdown; enter only <strong>Yes</strong> or <strong>No</strong> under plus_one.
+          <strong>Full name</strong>, <strong>phone number</strong>, and <strong>invited by</strong> are required. Every other column is optional. Use the Plus One and Invited By dropdowns instead of typing their values manually.
         </p>
         <a
           className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"

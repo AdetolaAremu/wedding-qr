@@ -3,6 +3,7 @@
 namespace App\Actions\Admissions;
 
 use App\Models\Event;
+use App\Support\PhoneSearch;
 use Illuminate\Database\Eloquent\Builder;
 
 class SearchAdmissionGuestsAction
@@ -14,11 +15,14 @@ class SearchAdmissionGuestsAction
 
         return $event->invitations()
             ->with(['invitee', 'admission'])
-            ->where(function (Builder $query) use ($term): void {
+            ->where(function (Builder $query) use ($term, $search): void {
                 $query->whereRaw('LOWER(reference) LIKE ?', [$term])
-                    ->orWhereHas('invitee', function (Builder $invitee) use ($term): void {
+                    ->orWhereHas('invitee', function (Builder $invitee) use ($term, $search): void {
                         $invitee->whereRaw('LOWER(full_name) LIKE ?', [$term])
-                            ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$term]);
+                            ->where(function (Builder $phoneQuery) use ($term, $search): void {
+                                $phoneQuery->whereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$term]);
+                                PhoneSearch::addTo($phoneQuery, 'phone', $search);
+                            }, boolean: 'or');
                     });
             })
             ->limit(20)

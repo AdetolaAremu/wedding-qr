@@ -30,10 +30,10 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,phone,plus_one,category,table_number\n".
-            "Ada Lovelace,+2348000000002,Yes,Family,12\n".
-            ",+2348000000003,No,Friend,13\n".
-            'Existing Guest,+2348000000001,No,VIP,1',
+            "full_name,phone,plus_one,invited_by,category,table_number\n".
+            "Ada Lovelace,+2348000000002,Yes,Groom's Family,Family,12\n".
+            ",+2348000000003,No,Bride's Family,Friend,13\n".
+            "Existing Guest,+2348000000001,No,Groom's Family,VIP,1",
         )->mimeType('text/csv');
 
         $preview = $this->actingAs($administrator)
@@ -98,7 +98,7 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,plus_one\nAda Lovelace,Maybe",
+            "full_name,phone,plus_one,invited_by\nAda Lovelace,+2348000000002,Maybe,Groom's Family",
         )->mimeType('text/csv');
 
         $this->actingAs($administrator)
@@ -106,6 +106,25 @@ class SpreadsheetImportTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.summary.invalid', 1)
             ->assertJsonPath('data.rows.0.errors.plus_one.0', 'Plus one must be Yes or No.');
+    }
+
+    public function test_full_name_phone_and_invited_by_are_required(): void
+    {
+        $administrator = User::factory()->create();
+        $event = Event::factory()->create();
+        EventUser::factory()->administrator()->for($administrator)->for($event)->create();
+
+        $file = UploadedFile::fake()->createWithContent(
+            'guests.csv',
+            "full_name,phone,invited_by\nAda Lovelace,,",
+        )->mimeType('text/csv');
+
+        $this->actingAs($administrator)
+            ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
+            ->assertCreated()
+            ->assertJsonPath('data.summary.invalid', 1)
+            ->assertJsonPath('data.rows.0.errors.phone.0', 'Phone number is required.')
+            ->assertJsonPath('data.rows.0.errors.invited_by.0', 'Invited by is required.');
     }
 
     public function test_guests_with_the_same_name_and_different_phone_numbers_are_valid(): void
@@ -120,7 +139,7 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,phone\nJohn Smith,+2348000000002",
+            "full_name,phone,invited_by\nJohn Smith,+2348000000002,Groom's Family",
         )->mimeType('text/csv');
 
         $this->actingAs($administrator)
@@ -146,13 +165,17 @@ class SpreadsheetImportTest extends TestCase
 
         try {
             $worksheet = IOFactory::load($path)->getActiveSheet();
-            $headers = $worksheet->rangeToArray('A1:J1')[0];
+            $headers = $worksheet->rangeToArray('A1:H1')[0];
 
             $this->assertContains('invited_by', $headers);
+            $this->assertNotContains('comments_questions_or_special_needs', $headers);
+            $this->assertNotContains('will_you_be_attending', $headers);
             $this->assertNotContains('whose_guest', $headers);
-            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('H2')->getType());
-            $this->assertSame('"Bride Family,Groom Family"', $worksheet->getDataValidation('H2')->getFormula1());
-            $this->assertSame('"Bride Family,Groom Family"', $worksheet->getDataValidation('H1000')->getFormula1());
+            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('E2')->getType());
+            $this->assertSame('"Yes,No"', $worksheet->getDataValidation('E2')->getFormula1());
+            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('F2')->getType());
+            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('F2')->getFormula1());
+            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('F1000')->getFormula1());
         } finally {
             if (is_string($path) && file_exists($path)) {
                 unlink($path);
@@ -168,8 +191,8 @@ class SpreadsheetImportTest extends TestCase
 
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getActiveSheet()->fromArray([
-            ['full_name', 'phone', 'category', 'table_number', 'Submission Date'],
-            ['Grace Hopper', '+2348000000004', 'Family', '14', 46358],
+            ['full_name', 'phone', 'invited_by', 'category', 'table_number', 'Submission Date'],
+            ['Grace Hopper', '+2348000000004', "Bride's Family", 'Family', '14', 46358],
         ]);
         $path = tempnam(sys_get_temp_dir(), 'guest-import-');
         (new Xlsx($spreadsheet))->save($path);

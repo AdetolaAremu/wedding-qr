@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -26,8 +26,25 @@ export function GuestManager({
   const [editing, setEditing] = useState<Invitee | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invitee | null>(null);
   const [confirmRegeneration, setConfirmRegeneration] = useState(false);
-  const [card, setCard] = useState<{ guest: Invitee; invitation: GeneratedInvitation; image: string } | null>(null);
+  const [card, setCard] = useState<{ guest: Invitee; invitation: GeneratedInvitation; image: string; pdf: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searchValue, setSearchValue] = useState(initialFilters.search ?? "");
+
+  useEffect(() => {
+    const value = searchValue.trim();
+    if (value === (initialFilters.search ?? "").trim()) return;
+
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams();
+      Object.entries(initialFilters).forEach(([key, filterValue]) => {
+        if (filterValue && key !== "search" && key !== "page") params.set(key, filterValue);
+      });
+      if (value) params.set("search", value);
+      router.replace(`/admin/events/${eventId}/guests${params.size ? `?${params.toString()}` : ""}`);
+    }, 1_000);
+
+    return () => window.clearTimeout(timer);
+  }, [eventId, initialFilters, router, searchValue]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,8 +95,9 @@ export function GuestManager({
         margin: 2,
         width: 720,
       });
-      const image = await createInvitationImage(qr, `${invitee.full_name}${invitee.plus_one ? " +1" : ""}`);
-      setCard({ guest: invitee, invitation, image });
+      const image = await createInvitationImage(qr, `Dear ${invitee.full_name}`, invitee.table_number);
+      const pdf = await createInvitationPdf(image);
+      setCard({ guest: invitee, invitation, image, pdf });
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to generate the invitation.");
@@ -94,8 +112,9 @@ export function GuestManager({
     try {
       const invitation = await regenerateInvitation(eventId, card.invitation.id);
       const qr = await QRCode.toDataURL(invitation.token, { errorCorrectionLevel: "H", margin: 2, width: 720 });
-      const image = await createInvitationImage(qr, `${card.guest.full_name}${card.guest.plus_one ? " +1" : ""}`);
-      setCard({ ...card, invitation, image });
+      const image = await createInvitationImage(qr, `Dear ${card.guest.full_name}`, card.guest.table_number);
+      const pdf = await createInvitationPdf(image);
+      setCard({ ...card, invitation, image, pdf });
       setConfirmRegeneration(false);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to regenerate this invitation.");
@@ -151,7 +170,7 @@ export function GuestManager({
 
       <section className="flex min-w-0 flex-col gap-4">
         <form className="flex flex-wrap gap-3" onSubmit={filter}>
-          <input className={`${inputClass} min-w-48 flex-1`} defaultValue={initialFilters.search} name="search" placeholder="Name, phone or reference" />
+          <input className={`${inputClass} min-w-48 flex-1`} name="search" onChange={(event) => setSearchValue(event.target.value)} placeholder="Name, phone or reference" value={searchValue} />
           <input className={inputClass} defaultValue={initialFilters.category} name="category" placeholder="Category" />
           <input className={inputClass} defaultValue={initialFilters.table_number} name="table_number" placeholder="Table" />
           <select className={inputClass} defaultValue={initialFilters.status ?? ""} name="status">
@@ -159,7 +178,7 @@ export function GuestManager({
             <option value="active">Active</option>
             <option value="cancelled">Cancelled</option>
           </select>
-          <button className="rounded-xl border border-ink/15 px-4 text-sm font-semibold text-ink" type="submit">Search</button>
+          <button className="rounded-xl border border-ink/15 px-4 text-sm font-semibold text-ink" type="submit">Apply filters</button>
         </form>
 
         {invitees.length ? invitees.map((invitee) => (
@@ -214,7 +233,7 @@ export function GuestManager({
               width={906}
             />
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <a className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white" download={`wedding-invitation-${card.guest.id}.png`} href={card.image}>Download invitation</a>
+              <a className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white" download={`wedding-invitation-${card.guest.id}.pdf`} href={card.pdf}>Download PDF</a>
               <button className="rounded-xl border border-[#d7c28f] px-4 py-3 text-sm font-semibold text-[#536246]" onClick={() => setConfirmRegeneration(true)} type="button">Regenerate</button>
               <button className="rounded-xl border border-[#d9d2c8] px-4 py-3 text-sm font-semibold text-[#514841]" onClick={() => setCard(null)} type="button">Close</button>
             </div>
@@ -230,26 +249,54 @@ export function GuestManager({
 async function createInvitationImage(
   qr: string,
   guestLabel: string,
+  tableNumber: string | null,
 ): Promise<string> {
+  const scale = 2;
   const canvas = document.createElement("canvas");
-  canvas.width = 906;
-  canvas.height = 1280;
+  canvas.width = 906 * scale;
+  canvas.height = 1280 * scale;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Unable to create the invitation image.");
 
   const backgroundImage = new window.Image();
   backgroundImage.src = "/image.png";
   await backgroundImage.decode();
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.filter = "contrast(1.08) saturate(1.04)";
   context.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
-  context.fillStyle = "#302c2a";
-  context.font = "600 13px Arial";
-  context.textAlign = "left";
-  context.fillText(guestLabel.slice(0, 25), 80, 91, 180);
+  context.filter = "none";
+  context.fillStyle = "#3d4935";
+  context.font = "700 48px Arial";
+  context.textAlign = "center";
+  context.fillText(guestLabel.slice(0, 48), 453 * scale, 92 * scale, 620 * scale);
 
   const qrImage = new window.Image();
   qrImage.src = qr;
   await qrImage.decode();
-  context.drawImage(qrImage, 80, 100, 120, 120);
+  context.drawImage(qrImage, 60 * scale, 983 * scale, 92 * scale, 92 * scale);
+
+  if (tableNumber) {
+    const pillX = 60 * scale;
+    const pillY = 1081 * scale;
+    const pillWidth = 92 * scale;
+    const pillHeight = 21 * scale;
+    context.fillStyle = "#3d562a";
+    context.beginPath();
+    context.roundRect(pillX, pillY, pillWidth, pillHeight, pillHeight / 2);
+    context.fill();
+    context.fillStyle = "#ffffff";
+    context.font = "700 16px Arial";
+    context.fillText(`TABLE ${tableNumber.toUpperCase()}`, pillX + pillWidth / 2, pillY + 28, pillWidth - 12);
+  }
 
   return canvas.toDataURL("image/png");
+}
+
+async function createInvitationPdf(image: string): Promise<string> {
+  const { jsPDF } = await import("jspdf");
+  const pdf = new jsPDF({ format: "a4", orientation: "portrait", unit: "mm", compress: true });
+  pdf.addImage(image, "PNG", 0, 0, 210, 297, undefined, "FAST");
+
+  return pdf.output("datauristring");
 }

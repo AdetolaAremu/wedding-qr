@@ -28,7 +28,7 @@ class StoreCardTemplateRequest extends FormRequest
             'background' => ['nullable', 'image', 'mimes:png,jpg,jpeg', 'max:10240'],
             'qr_x' => ['required', 'integer', 'min:0'],
             'qr_y' => ['required', 'integer', 'min:0'],
-            'qr_size' => ['required', 'integer', 'min:100', 'max:600'],
+            'qr_size' => ['required', 'integer', 'min:70', 'max:600'],
         ];
     }
 }

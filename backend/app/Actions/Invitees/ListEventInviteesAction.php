@@ -5,6 +5,7 @@ namespace App\Actions\Invitees;
 use App\Enums\InviteeStatus;
 use App\Models\Event;
 use App\Models\Invitee;
+use App\Support\PhoneSearch;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -24,9 +25,12 @@ class ListEventInviteesAction
             ->with('invitation')
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $term = '%'.$search.'%';
-                $query->where(function (Builder $query) use ($term): void {
+                $query->where(function (Builder $query) use ($term, $search): void {
                     $query->whereRaw('LOWER(full_name) LIKE ?', [$term])
-                        ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$term])
+                        ->where(function (Builder $phoneQuery) use ($term, $search): void {
+                            $phoneQuery->whereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$term]);
+                            PhoneSearch::addTo($phoneQuery, 'phone', $search);
+                        }, boolean: 'or')
                         ->orWhereHas('invitation', fn (Builder $invitation) => $invitation
                             ->whereRaw('LOWER(reference) LIKE ?', [$term]));
                 });

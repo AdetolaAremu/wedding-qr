@@ -32,6 +32,12 @@ class ManualAdmissionAndDashboardTest extends TestCase
             ->assertJsonPath('data.0.admitted', false);
 
         $this->actingAs($officer)
+            ->getJson("/api/v1/events/{$event->id}/admissions/search?q=08000000001")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.invitation_id', $invitation->id);
+
+        $this->actingAs($officer)
             ->postJson("/api/v1/events/{$event->id}/admissions/manual", [
                 'invitation_id' => $invitation->id,
                 'idempotency_key' => (string) Str::uuid(),
