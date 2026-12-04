@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ApiError, confirmGuestImport, uploadGuestImport } from "@/lib/browser-api";
 import type { ImportJob } from "@/types/imports";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SuccessDialog } from "@/components/success-dialog";
 
 export function ImportWizard({ eventId }: { eventId: number }) {
   const router = useRouter();
@@ -14,6 +15,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
   const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmImport, setConfirmImport] = useState(false);
+  const [importedCount, setImportedCount] = useState<number | null>(null);
 
   async function upload() {
     if (!file) return;
@@ -36,6 +38,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
       const completed = await confirmGuestImport(eventId, job.id);
       setJob(completed);
       setConfirmImport(false);
+      setImportedCount(completed.summary.imported);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Unable to confirm the import.");
@@ -150,6 +153,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
           <ConfirmDialog busy={isConfirming} confirmLabel={`Import ${job.summary.valid} guests`} description={`${job.summary.valid} valid spreadsheet rows will be added to this event. Invalid and duplicate rows will be skipped.`} onCancel={() => setConfirmImport(false)} onConfirm={() => void confirm()} open={confirmImport} title="Confirm guest import?" tone="primary" />
         </section>
       ) : null}
+      <SuccessDialog description={importedCount === null ? "" : `${importedCount} guest${importedCount === 1 ? " was" : "s were"} imported successfully and can now be managed from the guest list.`} onClose={() => setImportedCount(null)} onPrimary={() => router.push(`/admin/events/${eventId}/guests`)} open={importedCount !== null} primaryLabel="View imported guests" title="Guest import complete" />
     </div>
   );
 }
