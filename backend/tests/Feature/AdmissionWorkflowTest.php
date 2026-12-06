@@ -107,6 +107,28 @@ class AdmissionWorkflowTest extends TestCase
         $this->assertDatabaseHas('admission_attempts', ['reason' => 'cancelled']);
     }
 
+    public function test_admitted_guest_can_step_out_and_back_in_with_history(): void
+    {
+        [$officer, $event, $invitation, $token] = $this->admissionFixture();
+        $this->actingAs($officer)->postJson("/api/v1/events/{$event->id}/admissions", [
+            'token' => $token, 'idempotency_key' => (string) Str::uuid(),
+        ])->assertOk();
+
+        $this->actingAs($officer)->postJson("/api/v1/events/{$event->id}/admissions/movement", [
+            'token' => $token, 'direction' => 'out',
+        ])->assertOk()->assertJsonPath('data.presence_status', 'outside');
+
+        $this->actingAs($officer)->postJson("/api/v1/events/{$event->id}/admissions/verify", ['token' => $token])
+            ->assertOk()->assertJsonPath('data.presence_status', 'outside');
+
+        $this->actingAs($officer)->postJson("/api/v1/events/{$event->id}/admissions/movement", [
+            'token' => $token, 'direction' => 'in',
+        ])->assertOk()->assertJsonPath('data.presence_status', 'inside');
+
+        $this->assertDatabaseHas('admission_attempts', ['invitation_id' => $invitation->id, 'outcome' => 'stepped_out']);
+        $this->assertDatabaseHas('admission_attempts', ['invitation_id' => $invitation->id, 'outcome' => 'stepped_in']);
+    }
+
     /** @return array{User, Event, Invitation, string} */
     private function admissionFixture(): array
     {

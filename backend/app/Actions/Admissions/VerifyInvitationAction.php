@@ -57,6 +57,7 @@ class VerifyInvitationAction
             'table_number' => $invitation->invitee->table_number,
             'admitted' => $invitation->admission !== null,
             'admitted_at' => $invitation->admission?->admitted_at?->toIso8601String(),
+            'presence_status' => $invitation->admission?->presence_status,
             'admission_allowance' => 1 + $invitation->invitee->additional_guests,
         ];
     }
@@ -96,6 +97,7 @@ class VerifyInvitationAction
             'admitted' => false,
             'admitted_at' => null,
             'admission_allowance' => $invitation ? 1 + $invitation->invitee->additional_guests : null,
+            'presence_status' => $invitation?->admission?->presence_status,
         ];
     }
 }

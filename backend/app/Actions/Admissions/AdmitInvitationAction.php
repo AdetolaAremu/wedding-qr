@@ -120,6 +120,7 @@ class AdmitInvitationAction
             'table_number' => $invitation->invitee->table_number,
             'party_size' => $admission->party_size,
             'admitted_at' => $admission->admitted_at->toIso8601String(),
+            'presence_status' => $admission->presence_status,
         ];
     }
 
@@ -142,6 +143,7 @@ class AdmitInvitationAction
             'table_number' => $invitation?->invitee?->table_number,
             'party_size' => $admission?->party_size ?? ($invitation ? 1 + $invitation->invitee->additional_guests : 1),
             'admitted_at' => $admission?->admitted_at?->toIso8601String(),
+            'presence_status' => $admission?->presence_status,
         ];
     }
 }

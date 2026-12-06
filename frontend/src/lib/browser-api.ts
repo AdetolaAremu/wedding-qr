@@ -272,6 +272,7 @@ export type InvitationVerification = {
   table_number: string | null;
   admitted: boolean;
   admitted_at: string | null;
+  presence_status: "inside" | "outside" | null;
   admission_allowance: number;
 };
 
@@ -287,7 +288,17 @@ export type AdmissionResult = {
   table_number: string | null;
   admitted_at: string | null;
   party_size: number;
+  presence_status: "inside" | "outside" | null;
 };
+
+export async function recordGuestMovement(eventId: number, token: string, direction: "in" | "out") {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/admissions/movement`, {
+    method: "POST",
+    body: JSON.stringify({ token, direction }),
+  });
+  if (!response.ok) throw await parseError(response);
+  return (await response.json()) as { data: { guest_name: string; table_number: string | null; presence_status: "inside" | "outside"; message: string } };
+}
 
 export async function verifyInvitation(
   eventId: number,
@@ -333,6 +344,7 @@ export type AdmissionGuest = {
   status: "active" | "cancelled";
   admitted: boolean;
   admitted_at: string | null;
+  presence_status: "inside" | "outside" | null;
 };
 
 export type AdmissionDashboard = {
@@ -341,6 +353,8 @@ export type AdmissionDashboard = {
     invitations_issued: number;
     admitted: number;
     people_admitted: number;
+    currently_inside: number;
+    currently_outside: number;
     remaining: number;
     rejected_attempts: number;
   };
@@ -379,6 +393,15 @@ export async function admitGuestManually(eventId: number, invitationId: number):
   if (!response.ok) throw await parseError(response);
   const payload = (await response.json()) as { data: AdmissionResult };
   return payload.data;
+}
+
+export async function updateManualAdmissionStatus(eventId: number, invitationId: number, action: "step_out" | "step_in" | "reject") {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/admissions/manual/status`, {
+    method: "POST",
+    body: JSON.stringify({ invitation_id: invitationId, action }),
+  });
+  if (!response.ok) throw await parseError(response);
+  return (await response.json()) as { data: { guest_name: string; presence_status: "inside" | "outside" | null; message: string } };
 }
 
 export async function getAdmissionDashboard(eventId: number): Promise<AdmissionDashboard> {
@@ -431,11 +454,13 @@ export type AdmissionReportRow = {
   id: number;
   guest_name: string | null;
   reference: string | null;
+  table_number: string | null;
   officer_name: string | null;
   entrance: string | null;
   method: "qr" | "manual";
   party_size: number | null;
-  outcome: "admitted" | "rejected";
+  presence_status: "inside" | "outside" | null;
+  outcome: "admitted" | "rejected" | "stepped_out" | "stepped_in";
   reason: string | null;
   attempted_at: string;
 };

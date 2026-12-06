@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AdmissionDashboardController;
 use App\Http\Controllers\Api\V1\AdmissionExportController;
 use App\Http\Controllers\Api\V1\AdmissionGuestSearchController;
+use App\Http\Controllers\Api\V1\AdmissionMovementController;
 use App\Http\Controllers\Api\V1\AdmissionReportController;
 use App\Http\Controllers\Api\V1\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Api\V1\Auth\CurrentUserController;
@@ -23,6 +24,7 @@ use App\Http\Controllers\Api\V1\InvitationAdmissionController;
 use App\Http\Controllers\Api\V1\InvitationVerificationController;
 use App\Http\Controllers\Api\V1\InviteeInvitationController;
 use App\Http\Controllers\Api\V1\ManualAdmissionController;
+use App\Http\Controllers\Api\V1\ManualAdmissionStatusController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
@@ -63,12 +65,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('events.admissions.verify');
         Route::post('/events/{event}/admissions', InvitationAdmissionController::class)
             ->name('events.admissions.store');
+        Route::post('/events/{event}/admissions/movement', AdmissionMovementController::class)
+            ->name('events.admissions.movement.store');
         Route::get('/events/{event}/admissions/dashboard', AdmissionDashboardController::class)
             ->name('events.admissions.dashboard');
         Route::get('/events/{event}/admissions/search', AdmissionGuestSearchController::class)
             ->name('events.admissions.search');
         Route::post('/events/{event}/admissions/manual', ManualAdmissionController::class)
             ->name('events.admissions.manual.store');
+        Route::post('/events/{event}/admissions/manual/status', ManualAdmissionStatusController::class)
+            ->name('events.admissions.manual.status.store');
         Route::get('/events/{event}/reports/admissions', AdmissionReportController::class)
             ->name('events.reports.admissions.index');
         Route::get('/events/{event}/reports/admissions/export', AdmissionExportController::class)

@@ -28,11 +28,13 @@ class GetAdmissionReportAction
                 'id' => $attempt->id,
                 'guest_name' => $attempt->invitation?->invitee?->full_name,
                 'reference' => $attempt->invitation?->reference,
+                'table_number' => $attempt->invitation?->invitee?->table_number,
                 'officer_name' => $attempt->officer?->name,
                 'entrance' => $attempt->entrance,
                 'method' => $attempt->method->value,
                 'outcome' => $attempt->outcome->value,
                 'party_size' => $attempt->invitation?->admission?->party_size,
+                'presence_status' => $attempt->invitation?->admission?->presence_status,
                 'reason' => $attempt->reason,
                 'attempted_at' => $attempt->attempted_at->toIso8601String(),
             ]);

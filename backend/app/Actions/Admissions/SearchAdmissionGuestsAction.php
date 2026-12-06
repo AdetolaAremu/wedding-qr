@@ -39,6 +39,7 @@ class SearchAdmissionGuestsAction
                 'status' => $invitation->status->value,
                 'admitted' => $invitation->admission !== null,
                 'admitted_at' => $invitation->admission?->admitted_at?->toIso8601String(),
+                'presence_status' => $invitation->admission?->presence_status,
             ])
             ->all();
     }

@@ -19,6 +19,8 @@ class GetAdmissionDashboardAction
         $issued = $event->invitations()->where('status', InvitationStatus::Active)->count();
         $admitted = $event->admissions()->count();
         $peopleAdmitted = $event->admissions()->sum('party_size');
+        $inside = $event->admissions()->where('presence_status', 'inside')->count();
+        $outside = $event->admissions()->where('presence_status', 'outside')->count();
         $rejected = $event->admissionAttempts()
             ->where('outcome', AdmissionOutcome::Rejected)
             ->when($entrance, fn (Builder $query, string $value) => $query->where('entrance', $value))
@@ -48,6 +50,8 @@ class GetAdmissionDashboardAction
                 'invitations_issued' => $issued,
                 'admitted' => $admitted,
                 'people_admitted' => $peopleAdmitted,
+                'currently_inside' => $inside,
+                'currently_outside' => $outside,
                 'remaining' => max($issued - $admitted, 0),
                 'rejected_attempts' => $rejected,
             ],

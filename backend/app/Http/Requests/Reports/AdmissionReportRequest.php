@@ -27,7 +27,7 @@ class AdmissionReportRequest extends FormRequest
             'officer_id' => ['nullable', 'integer'],
             'entrance' => ['nullable', 'string', 'max:255'],
             'method' => ['nullable', 'in:qr,manual'],
-            'outcome' => ['nullable', 'in:admitted,rejected'],
+            'outcome' => ['nullable', 'in:admitted,rejected,stepped_out,stepped_in'],
         ];
     }
 }

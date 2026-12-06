@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Html5Qrcode as Html5QrcodeType } from "html5-qrcode";
-import { admitInvitation, ApiError, verifyInvitation } from "@/lib/browser-api";
+import { admitInvitation, ApiError, recordGuestMovement, verifyInvitation } from "@/lib/browser-api";
 import type { AdmissionResult, InvitationVerification } from "@/lib/browser-api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -88,6 +88,17 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
     }
   }
 
+  async function move(direction: "in" | "out") {
+    if (!token || !verification) return;
+    setIsWorking(true); setError(null);
+    try {
+      const { data } = await recordGuestMovement(eventId, token, direction);
+      setVerification({ ...verification, presence_status: data.presence_status, message: data.message });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to update guest movement.");
+    } finally { setIsWorking(false); }
+  }
+
   const result = admission ?? verification;
   const successful = admission?.admitted === true || (verification?.valid === true && !verification.admitted);
   const alreadyUsed = verification?.admitted === true || admission?.reason === "already_admitted";
@@ -133,6 +144,8 @@ export function AdmissionScanner({ eventId, eventIsActive }: { eventId: number; 
                 <span className="text-2xl">✓</span>{isWorking ? "Admitting…" : "Admit this guest"}
               </button>
             ) : null}
+            {verification?.admitted && verification.presence_status === "inside" ? <button className="flex-1 rounded-2xl bg-gold px-5 py-4 font-bold text-ink disabled:opacity-50" disabled={isWorking} onClick={() => void move("out")} type="button">Mark stepped out</button> : null}
+            {verification?.admitted && verification.presence_status === "outside" ? <button className="flex-1 rounded-2xl bg-[#9bc77c] px-5 py-4 font-bold text-ink disabled:opacity-50" disabled={isWorking} onClick={() => void move("in")} type="button">Step back in</button> : null}
             <button className="flex-1 rounded-2xl border border-white/20 px-5 py-4 font-semibold" onClick={() => void startCamera()} type="button">Scan next</button>
           </div>
         </div>
