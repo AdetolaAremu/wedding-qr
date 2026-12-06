@@ -91,9 +91,9 @@ class PreviewImportAction
                 $errors['invited_by'] = ['Invited by is required.'];
             }
 
-            $plusOne = mb_strtolower(trim((string) ($data['plus_one'] ?? '')));
-            if (! in_array($plusOne, ['', 'yes', 'no'], true)) {
-                $errors['plus_one'] = ['Plus one must be Yes or No.'];
+            $additionalGuests = trim((string) ($data['additional_guests'] ?? ''));
+            if (! in_array($additionalGuests, ['', '0', '1', '2'], true)) {
+                $errors['additional_guests'] = ['Additional guests must be 0, 1, or 2.'];
             }
 
             foreach (['email', 'phone', 'invited_by', 'whose_guest', 'category', 'table_number'] as $field) {
@@ -158,7 +158,8 @@ class PreviewImportAction
                 'submission_date', 'submitted_at', 'timestamp' => 'submitted_at',
                 'email', 'email_address' => 'email',
                 'will_you_be_attending', 'attending', 'rsvp' => 'attending',
-                'plus_one', 'plus_1', 'bringing_a_plus_one', 'will_you_bring_a_plus_one' => 'plus_one',
+                'additional_guests', 'companions', 'plus_ones' => 'additional_guests',
+                'plus_one', 'plus_1', 'plus_one_yes_admits_2', 'bringing_a_plus_one', 'will_you_bring_a_plus_one' => 'legacy_plus_one',
                 'comments_questions_or_special_needs', 'comments', 'special_needs' => 'comments',
                 'have_you_been_invited_by_the_brides_family_or_the_grooms_family', 'invited_by' => 'invited_by',
                 'whose_guest', 'host' => 'whose_guest',
@@ -177,7 +178,7 @@ class PreviewImportAction
      */
     private function mapRow(array $headers, array $values): array
     {
-        $data = ['full_name' => null, 'submitted_at' => null, 'email' => null, 'phone' => null, 'attending' => null, 'plus_one' => null, 'comments' => null, 'invited_by' => null, 'whose_guest' => null, 'category' => null, 'table_number' => null];
+        $data = ['full_name' => null, 'submitted_at' => null, 'email' => null, 'phone' => null, 'attending' => null, 'additional_guests' => null, 'legacy_plus_one' => null, 'comments' => null, 'invited_by' => null, 'whose_guest' => null, 'category' => null, 'table_number' => null];
         foreach ($headers as $index => $header) {
             if (is_string($header) && array_key_exists($header, $data)) {
                 $value = $values[$index] ?? null;
@@ -187,6 +188,10 @@ class PreviewImportAction
                         ? Date::excelToDateTimeObject((float) $value)->format('Y-m-d H:i:s')
                         : trim((string) $value));
             }
+        }
+
+        if ($data['additional_guests'] === null && $data['legacy_plus_one'] !== null) {
+            $data['additional_guests'] = mb_strtolower($data['legacy_plus_one']) === 'yes' ? '1' : '0';
         }
 
         return $data;

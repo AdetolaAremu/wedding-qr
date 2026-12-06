@@ -56,7 +56,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
       <section className="rounded-2xl border border-ink/10 bg-white/65 p-6">
         <h2 className="font-serif text-2xl text-ink">1. Choose a spreadsheet</h2>
         <p className="mt-2 text-sm leading-6 text-ink/50">
-          <strong>Full name</strong>, <strong>phone number</strong>, and <strong>invited by</strong> are required. Every other column is optional. Use the Plus One and Invited By dropdowns instead of typing their values manually.
+          <strong>Full name</strong>, <strong>phone number</strong>, and <strong>invited by</strong> are required. Set Additional Guests to 0, 1, or 2. The named guest is always admitted in addition to that number.
         </p>
         <a
           className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"
@@ -141,7 +141,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
                       </td>
                       <td className="px-4 py-3 text-ink/55">
                         {Object.values(row.errors).flat().join(" ") ||
-                          [row.data.phone, row.data.plus_one ? `Plus one: ${row.data.plus_one}` : null, row.data.category, row.data.table_number ? `Table ${row.data.table_number}` : null].filter(Boolean).join(" · ") ||
+                          [row.data.phone, row.data.email, row.data.additional_guests !== null && row.data.additional_guests !== undefined ? `Admits ${Number(row.data.additional_guests) + 1}` : null, row.data.category, row.data.table_number ? `Table ${row.data.table_number}` : null].filter(Boolean).join(" · ") ||
                           "—"}
                       </td>
                     </tr>

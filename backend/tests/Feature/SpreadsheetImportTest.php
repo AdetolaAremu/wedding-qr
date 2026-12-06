@@ -30,10 +30,10 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,phone,plus_one,invited_by,category,table_number\n".
-            "Ada Lovelace,+2348000000002,Yes,Groom's Family,Family,12\n".
-            ",+2348000000003,No,Bride's Family,Friend,13\n".
-            "Existing Guest,+2348000000001,No,Groom's Family,VIP,1",
+            "full_name,phone,additional_guests,invited_by,category,table_number\n".
+            "Ada Lovelace,+2348000000002,2,Groom's Family,Family,12\n".
+            ",+2348000000003,0,Bride's Family,Friend,13\n".
+            "Existing Guest,+2348000000001,0,Groom's Family,VIP,1",
         )->mimeType('text/csv');
 
         $preview = $this->actingAs($administrator)
@@ -61,7 +61,7 @@ class SpreadsheetImportTest extends TestCase
             'event_id' => $event->id,
             'full_name' => 'Ada Lovelace',
             'phone' => '2348000000002',
-            'plus_one' => true,
+            'additional_guests' => 2,
         ]);
         $this->assertDatabaseMissing('invitees', [
             'event_id' => $event->id,
@@ -90,7 +90,7 @@ class SpreadsheetImportTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_plus_one_must_be_yes_or_no(): void
+    public function test_additional_guests_must_be_between_zero_and_two(): void
     {
         $administrator = User::factory()->create();
         $event = Event::factory()->create();
@@ -98,14 +98,14 @@ class SpreadsheetImportTest extends TestCase
 
         $file = UploadedFile::fake()->createWithContent(
             'guests.csv',
-            "full_name,phone,plus_one,invited_by\nAda Lovelace,+2348000000002,Maybe,Groom's Family",
+            "full_name,phone,additional_guests,invited_by\nAda Lovelace,+2348000000002,3,Groom's Family",
         )->mimeType('text/csv');
 
         $this->actingAs($administrator)
             ->postJson("/api/v1/events/{$event->id}/imports", ['file' => $file])
             ->assertCreated()
             ->assertJsonPath('data.summary.invalid', 1)
-            ->assertJsonPath('data.rows.0.errors.plus_one.0', 'Plus one must be Yes or No.');
+            ->assertJsonPath('data.rows.0.errors.additional_guests.0', 'Additional guests must be 0, 1, or 2.');
     }
 
     public function test_full_name_phone_and_invited_by_are_required(): void
@@ -165,17 +165,19 @@ class SpreadsheetImportTest extends TestCase
 
         try {
             $worksheet = IOFactory::load($path)->getActiveSheet();
-            $headers = $worksheet->rangeToArray('A1:H1')[0];
+            $headers = $worksheet->rangeToArray('A1:G1')[0];
 
             $this->assertContains('invited_by', $headers);
+            $this->assertContains('email_address', $headers);
+            $this->assertContains('additional_guests', $headers);
             $this->assertNotContains('comments_questions_or_special_needs', $headers);
             $this->assertNotContains('will_you_be_attending', $headers);
             $this->assertNotContains('whose_guest', $headers);
+            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('D2')->getType());
+            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('D2')->getFormula1());
+            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('D1000')->getFormula1());
             $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('E2')->getType());
-            $this->assertSame('"Yes,No"', $worksheet->getDataValidation('E2')->getFormula1());
-            $this->assertSame(DataValidation::TYPE_LIST, $worksheet->getDataValidation('F2')->getType());
-            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('F2')->getFormula1());
-            $this->assertSame('"Bride\'s Family,Groom\'s Family"', $worksheet->getDataValidation('F1000')->getFormula1());
+            $this->assertSame('"0,1,2"', $worksheet->getDataValidation('E2')->getFormula1());
         } finally {
             if (is_string($path) && file_exists($path)) {
                 unlink($path);

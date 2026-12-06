@@ -23,6 +23,7 @@ class InviteeManagementTest extends TestCase
         $response = $this->actingAs($administrator)->postJson("/api/v1/events/{$event->id}/invitees", [
             'full_name' => 'Ada Lovelace',
             'phone' => '+2348000000001',
+            'invited_by' => "Groom's Family",
             'category' => 'Family',
             'table_number' => '12',
         ])->assertCreated()->assertJsonPath('data.status', InviteeStatus::Active->value);
@@ -44,6 +45,7 @@ class InviteeManagementTest extends TestCase
         $this->actingAs($administrator)->postJson("/api/v1/events/{$event->id}/invitees", [
             'full_name' => 'John Smith',
             'phone' => '+2348000000002',
+            'invited_by' => "Bride's Family",
         ])->assertCreated();
 
         $this->assertSame(2, $event->invitees()->where('full_name', 'John Smith')->count());

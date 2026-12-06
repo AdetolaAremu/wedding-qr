@@ -59,7 +59,7 @@ class ConfirmImportAction
                     'email' => $data['email'] ?: null,
                     'phone' => $data['phone'] ?: null,
                     'attending' => $this->attendanceValue($data['attending'] ?? null),
-                    'plus_one' => $this->yesNoValue($data['plus_one'] ?? null) ?? false,
+                    'additional_guests' => (int) ($data['additional_guests'] ?? 0),
                     'comments' => $data['comments'] ?: null,
                     'invited_by' => $data['invited_by'] ?: null,
                     'whose_guest' => $data['whose_guest'] ?: null,
@@ -102,12 +102,4 @@ class ConfirmImportAction
         };
     }
 
-    private function yesNoValue(?string $value): ?bool
-    {
-        return match (mb_strtolower(trim((string) $value))) {
-            'yes', 'y', 'true', '1' => true,
-            'no', 'n', 'false', '0', '' => false,
-            default => null,
-        };
-    }
 }

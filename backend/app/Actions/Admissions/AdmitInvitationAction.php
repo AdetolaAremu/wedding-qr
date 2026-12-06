@@ -84,7 +84,7 @@ class AdmitInvitationAction
                 'invitation_id' => $invitation->id,
                 'officer_id' => $officer->id,
                 'method' => $method,
-                'party_size' => $invitation->invitee->plus_one ? 2 : 1,
+                'party_size' => 1 + $invitation->invitee->additional_guests,
                 'entrance' => $entrance,
                 'admitted_at' => now(),
                 'idempotency_key' => $idempotencyKey,
@@ -140,7 +140,7 @@ class AdmitInvitationAction
             'guest_name' => $invitation?->invitee?->full_name,
             'category' => $invitation?->invitee?->category,
             'table_number' => $invitation?->invitee?->table_number,
-            'party_size' => $admission?->party_size ?? ($invitation?->invitee?->plus_one ? 2 : 1),
+            'party_size' => $admission?->party_size ?? ($invitation ? 1 + $invitation->invitee->additional_guests : 1),
             'admitted_at' => $admission?->admitted_at?->toIso8601String(),
         ];
     }

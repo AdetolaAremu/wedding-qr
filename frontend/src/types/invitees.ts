@@ -8,7 +8,8 @@ export type Invitee = {
   email: string | null;
   phone: string | null;
   attending: boolean | null;
-  plus_one: boolean;
+  additional_guests: number;
+  admission_allowance: number;
   comments: string | null;
   invited_by: string | null;
   whose_guest: string | null;
@@ -33,8 +34,10 @@ export type InviteePagination = {
 
 export type InviteeInput = {
   full_name: string;
+  email: string;
   phone: string;
+  invited_by: string;
   category: string;
   table_number: string;
-  plus_one: boolean;
+  additional_guests: number;
 };

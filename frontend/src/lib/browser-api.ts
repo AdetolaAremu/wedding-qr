@@ -186,10 +186,12 @@ export async function saveInvitee(
       method: inviteeId ? "PATCH" : "POST",
       body: JSON.stringify({
         ...input,
+        email: input.email || null,
         phone: input.phone || null,
+        invited_by: input.invited_by || null,
         category: input.category || null,
         table_number: input.table_number || null,
-        plus_one: input.plus_one,
+        additional_guests: input.additional_guests,
       }),
     },
   );
@@ -326,7 +328,7 @@ export type AdmissionGuest = {
   phone: string | null;
   category: string | null;
   table_number: string | null;
-  plus_one: boolean;
+  additional_guests: number;
   admission_allowance: number;
   status: "active" | "cancelled";
   admitted: boolean;

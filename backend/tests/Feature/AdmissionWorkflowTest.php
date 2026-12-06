@@ -21,14 +21,14 @@ class AdmissionWorkflowTest extends TestCase
     public function test_officer_can_verify_and_admit_a_guest_once(): void
     {
         [$officer, $event, $invitation, $token] = $this->admissionFixture();
-        $invitation->invitee->update(['plus_one' => true]);
+        $invitation->invitee->update(['additional_guests' => 2]);
 
         $this->actingAs($officer)
             ->postJson("/api/v1/events/{$event->id}/admissions/verify", ['token' => $token])
             ->assertOk()
             ->assertJsonPath('data.valid', true)
             ->assertJsonPath('data.guest_name', $invitation->invitee->full_name)
-            ->assertJsonPath('data.admission_allowance', 2)
+            ->assertJsonPath('data.admission_allowance', 3)
             ->assertJsonPath('data.admitted', false);
 
         $idempotencyKey = (string) Str::uuid();
@@ -39,7 +39,7 @@ class AdmissionWorkflowTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('data.admitted', true)
-            ->assertJsonPath('data.party_size', 2)
+            ->assertJsonPath('data.party_size', 3)
             ->assertJsonPath('data.idempotent', false);
 
         $this->actingAs($officer)
@@ -56,7 +56,7 @@ class AdmissionWorkflowTest extends TestCase
             'invitation_id' => $invitation->id,
             'officer_id' => $officer->id,
             'entrance' => 'Main gate',
-            'party_size' => 2,
+            'party_size' => 3,
         ]);
         $this->assertDatabaseHas('admission_attempts', [
             'invitation_id' => $invitation->id,

@@ -46,7 +46,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         foreach (Invitee::query()->whereKey($this->inviteeIds)->get() as $invitee) {
             try {
                 $result = $generateInvitation->handle($generation->creator, $generation->event, $invitee);
-                $image = $this->renderInvitation($template, $invitee->full_name, $invitee->table_number, $invitee->plus_one, $result['token']);
+                $image = $this->renderInvitation($template, $invitee->full_name, $invitee->table_number, $invitee->additional_guests, $result['token']);
                 $filename = $result['invitation']->reference.'-'.$this->safeName($invitee->full_name).'.jpg';
                 $zip->addFromString($filename, $image);
                 $result['invitation']->update(['card_path' => $zipPath.'#'.$filename]);
@@ -78,7 +78,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         ];
     }
 
-    private function renderInvitation(CardTemplate $template, string $name, ?string $tableNumber, bool $plusOne, string $token): string
+    private function renderInvitation(CardTemplate $template, string $name, ?string $tableNumber, int $additionalGuests, string $token): string
     {
         $background = str_starts_with($template->background_path, 'default:')
             ? base_path('../frontend/public/Gemini_Generated_Image_18oblr18oblr18ob.jpeg')
@@ -116,7 +116,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
         }
         imagecopy($canvas, $qr, $qrX, $qrY, 0, 0, imagesx($qr), imagesy($qr));
 
-        $admissionLabel = 'Admits '.($plusOne ? '2' : '1');
+        $admissionLabel = 'Admits '.(1 + $additionalGuests);
         $tableLabel = filled($tableNumber)
             ? 'Table No: '.mb_strtoupper($tableNumber).'  •  '.$admissionLabel
             : $admissionLabel;
