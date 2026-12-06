@@ -53,8 +53,10 @@ class BulkGenerationTest extends TestCase
         $zip = new ZipArchive;
         $zip->open(Storage::disk('local')->path($generation->output_path));
         $this->assertSame(2, $zip->numFiles);
-        $this->assertStringEndsWith('.pdf', $zip->getNameIndex(0));
-        $this->assertStringEndsWith('.pdf', $zip->getNameIndex(1));
+        $this->assertStringEndsWith('.jpg', $zip->getNameIndex(0));
+        $this->assertStringEndsWith('.jpg', $zip->getNameIndex(1));
+        $this->assertStringStartsWith("\xFF\xD8\xFF", (string) $zip->getFromIndex(0));
+        $this->assertStringStartsWith("\xFF\xD8\xFF", (string) $zip->getFromIndex(1));
         $zip->close();
     }
 

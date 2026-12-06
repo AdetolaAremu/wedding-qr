@@ -14,7 +14,7 @@ class SaveCardTemplateAction
         $existing = $event->cardTemplate;
         $path = $background?->store("templates/{$event->id}", 'local')
             ?? $existing?->background_path
-            ?? 'default:image.png';
+            ?? 'default:access-card.jpeg';
 
         return CardTemplate::query()->updateOrCreate(
             ['event_id' => $event->id],

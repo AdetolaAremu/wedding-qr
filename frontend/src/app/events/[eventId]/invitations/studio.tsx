@@ -21,7 +21,7 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
   const [previewQr, setPreviewQr] = useState<string | null>(null);
   const [confirmGeneration, setConfirmGeneration] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<FormData | null>(null);
-  const [layout, setLayout] = useState({ qr_x: 60, qr_y: 983, qr_size: 92 });
+  const [layout, setLayout] = useState({ qr_x: 1288, qr_y: 1928, qr_size: 205 });
 
   useEffect(() => {
     void QRCode.toDataURL("wedding-qr-layout-preview", {
@@ -96,8 +96,8 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
         >
           <h2 className="font-serif text-2xl">Invitation design</h2>
           <p className="text-sm text-ink/50">
-            The guest name sits in the open top band. The QR sits in the
-            lower-left area without covering the RSVP details.
+            The guest name and table number sit inside the lower access panel.
+            The QR sits in the dedicated box on the right.
           </p>
           <input accept="image/png,image/jpeg" name="background" type="file" />
           <div className="grid grid-cols-2 gap-3">
@@ -212,16 +212,17 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
           <Image
             alt="Wedding invitation with QR code preview"
             className="h-auto w-full contrast-[1.08] saturate-[1.04]"
-            height={1280}
+            height={2400}
             priority
-            src="/image.png"
-            width={906}
+            src="/Gemini_Generated_Image_18oblr18oblr18ob.jpeg"
+            width={1792}
           />
+          <div className="absolute z-10 bg-[#f8ebe7]" style={{ height: `${(135 / 2400) * 100}%`, left: `${(565 / 1792) * 100}%`, top: `${(1960 / 2400) * 100}%`, width: `${(570 / 1792) * 100}%` }} />
           <p
-            className="absolute left-1/2 top-[5.8%] z-10 w-[68%] -translate-x-1/2 truncate text-center font-bold text-[#3d4935]"
-            style={{ fontSize: "clamp(8px, 1.5vw, 18px)" }}
+            className="absolute z-20 flex items-center justify-center truncate text-center font-bold text-[#27112b]"
+            style={{ fontSize: "clamp(8px, 1.5vw, 18px)", height: `${(58 / 2400) * 100}%`, left: `${(565 / 1792) * 100}%`, top: `${(1970 / 2400) * 100}%`, width: `${(570 / 1792) * 100}%` }}
           >
-            Dear Sample Guest
+            Sample Guest
           </p>
           {previewQr ? (
             <Image
@@ -230,26 +231,26 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
               height={400}
               src={previewQr}
               style={{
-                height: `${(previewQrSize / 1280) * 100}%`,
-                left: `${(layout.qr_x / 906) * 100}%`,
-                top: `${(layout.qr_y / 1280) * 100}%`,
-                width: `${(previewQrSize / 906) * 100}%`,
+                height: `${(previewQrSize / 2400) * 100}%`,
+                left: `${(layout.qr_x / 1792) * 100}%`,
+                top: `${(layout.qr_y / 2400) * 100}%`,
+                width: `${(previewQrSize / 1792) * 100}%`,
               }}
               unoptimized
               width={400}
             />
           ) : null}
           <p
-            className="absolute z-10 flex items-center justify-center rounded-full bg-[#3d562a] font-bold tracking-wide text-white"
+            className="absolute z-20 flex items-center justify-center font-bold text-[#27112b]"
             style={{
-              fontSize: "clamp(4px, 0.55vw, 7px)",
-              height: `${(21 / 1280) * 100}%`,
-              left: `${(layout.qr_x / 906) * 100}%`,
-              top: `${((layout.qr_y + previewQrSize + 6) / 1280) * 100}%`,
-              width: `${(previewQrSize / 906) * 100}%`,
+              fontSize: "clamp(6px, 1vw, 12px)",
+              height: `${(42 / 2400) * 100}%`,
+              left: `${(565 / 1792) * 100}%`,
+              top: `${(2032 / 2400) * 100}%`,
+              width: `${(570 / 1792) * 100}%`,
             }}
           >
-            TABLE 05
+            Table No: 05&nbsp;&nbsp;•&nbsp;&nbsp;Admits 2
           </p>
         </div>
       </div>

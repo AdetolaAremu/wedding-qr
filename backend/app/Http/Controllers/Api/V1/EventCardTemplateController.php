@@ -28,8 +28,10 @@ class EventCardTemplateController extends Controller
     public function store(StoreCardTemplateRequest $request, Event $event, SaveCardTemplateAction $save): JsonResponse
     {
         $template = $save->handle($event, $request->file('background'), [
-            'width' => 906,
-            'height' => 1280,
+            'width' => 1792,
+            'height' => 2400,
+            'name' => ['x' => 860, 'y' => 2018],
+            'table' => ['x' => 860, 'y' => 2070],
             'qr' => ['x' => $request->integer('qr_x'), 'y' => $request->integer('qr_y'), 'size' => $request->integer('qr_size')],
         ]);
 
