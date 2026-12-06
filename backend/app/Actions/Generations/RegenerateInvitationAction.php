@@ -5,7 +5,6 @@ namespace App\Actions\Generations;
 use App\Models\Event;
 use App\Models\Invitation;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class RegenerateInvitationAction
@@ -18,7 +17,7 @@ class RegenerateInvitationAction
             throw ValidationException::withMessages(['invitation' => ['An admitted invitation cannot be regenerated.']]);
         }
 
-        $token = Str::random(64);
+        $token = strtoupper(bin2hex(random_bytes(16)));
         $invitation->update([
             'token_hash' => hash('sha256', $token),
             'encrypted_token' => Crypt::encryptString($token),

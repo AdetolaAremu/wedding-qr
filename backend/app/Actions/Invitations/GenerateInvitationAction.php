@@ -39,7 +39,7 @@ class GenerateInvitationAction
                 ];
             }
 
-            $token = Str::random(64);
+            $token = $this->newQrToken();
             if ($existing) {
                 $existing->update([
                     'token_hash' => hash('sha256', $token),
@@ -74,5 +74,10 @@ class GenerateInvitationAction
         } while ($event->invitations()->where('reference', $reference)->exists());
 
         return $reference;
+    }
+
+    private function newQrToken(): string
+    {
+        return strtoupper(bin2hex(random_bytes(16)));
     }
 }

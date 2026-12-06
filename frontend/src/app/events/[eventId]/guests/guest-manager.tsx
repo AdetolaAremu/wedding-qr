@@ -35,7 +35,8 @@ export function GuestManager({
   const [card, setCard] = useState<{
     guest: Invitee;
     invitation: GeneratedInvitation;
-    image: string;
+    png: string;
+    jpg: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchValue, setSearchValue] = useState(initialFilters.search ?? "");
@@ -117,16 +118,16 @@ export function GuestManager({
       const invitation = await generateInvitation(eventId, invitee.id);
       const qr = await QRCode.toDataURL(invitation.token, {
         errorCorrectionLevel: "H",
-        margin: 2,
-        width: 720,
+        margin: 3,
+        width: 560,
       });
-      const image = await createInvitationImage(
+      const images = await createInvitationImage(
         qr,
         invitee.full_name,
         invitee.table_number,
         invitee.additional_guests,
       );
-      setCard({ guest: invitee, invitation, image });
+      setCard({ guest: invitee, invitation, ...images });
       router.refresh();
     } catch (caught) {
       setError(
@@ -149,16 +150,16 @@ export function GuestManager({
       );
       const qr = await QRCode.toDataURL(invitation.token, {
         errorCorrectionLevel: "H",
-        margin: 2,
-        width: 720,
+        margin: 3,
+        width: 560,
       });
-      const image = await createInvitationImage(
+      const images = await createInvitationImage(
         qr,
         card.guest.full_name,
         card.guest.table_number,
         card.guest.additional_guests,
       );
-      setCard({ ...card, invitation, image });
+      setCard({ ...card, invitation, ...images });
       setConfirmRegeneration(false);
     } catch (caught) {
       setError(
@@ -448,18 +449,25 @@ export function GuestManager({
             <Image
               alt={`Wedding invitation for ${card.guest.full_name}`}
               className="h-auto w-full rounded-xl"
-              height={2400}
-              src={card.image}
+              height={4800}
+              src={card.png}
               unoptimized
-              width={1792}
+              width={3584}
             />
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <a
                 className="rounded-xl bg-[#536246] px-4 py-3 text-sm font-semibold text-white"
-                download={`wedding-invitation-${card.guest.id}.jpg`}
-                href={card.image}
+                download={`wedding-invitation-${card.guest.id}.png`}
+                href={card.png}
               >
-                Download high-quality JPG
+                Download scan-safe PNG
+              </a>
+              <a
+                className="rounded-xl border border-[#536246]/30 px-4 py-3 text-sm font-semibold text-[#536246]"
+                download={`wedding-invitation-${card.guest.id}.jpg`}
+                href={card.jpg}
+              >
+                Download JPG
               </a>
               <button
                 className="rounded-xl border border-[#d7c28f] px-4 py-3 text-sm font-semibold text-[#536246]"
@@ -514,15 +522,16 @@ async function createInvitationImage(
   guestLabel: string,
   tableNumber: string | null,
   additionalGuests: number,
-): Promise<string> {
+): Promise<{ png: string; jpg: string }> {
   const canvas = document.createElement("canvas");
-  canvas.width = 1792;
-  canvas.height = 2400;
+  const scale = 2;
+  canvas.width = 3584;
+  canvas.height = 4800;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Unable to create the invitation image.");
 
   const backgroundImage = new window.Image();
-  backgroundImage.src = "/Gemini_Generated_Image_18oblr18oblr18ob.jpeg";
+  backgroundImage.src = "/invitation-template-enhanced.png";
   await backgroundImage.decode();
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
@@ -530,24 +539,31 @@ async function createInvitationImage(
   context.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
   context.filter = "none";
   context.fillStyle = "#f8ebe7";
-  context.fillRect(565, 1960, 570, 135);
+  context.fillRect(565 * scale, 1960 * scale, 570 * scale, 135 * scale);
   context.fillStyle = "#27112b";
-  context.font = "700 56px Arial";
+  context.font = `700 ${56 * scale}px Arial`;
   context.textAlign = "center";
-  context.fillText(guestLabel.slice(0, 48), 860, 2018, 540);
+  context.fillText(guestLabel.slice(0, 48), 860 * scale, 2018 * scale, 540 * scale);
 
   const qrImage = new window.Image();
   qrImage.src = qr;
   await qrImage.decode();
-  context.drawImage(qrImage, 1288, 1928, 205, 205);
+  context.imageSmoothingEnabled = false;
+  context.fillStyle = "#ffffff";
+  context.fillRect(1219 * scale, 1914 * scale, 292 * scale, 292 * scale);
+  context.drawImage(qrImage, 1225 * scale, 1920 * scale, 280 * scale, 280 * scale);
+  context.imageSmoothingEnabled = true;
 
   const admissionLabel = `Admits ${1 + additionalGuests}`;
   const detailsLabel = tableNumber
     ? `Table No: ${tableNumber.toUpperCase()}  •  ${admissionLabel}`
     : admissionLabel;
   context.fillStyle = "#27112b";
-  context.font = "700 32px Arial";
-  context.fillText(detailsLabel, 860, 2070, 540);
+  context.font = `700 ${32 * scale}px Arial`;
+  context.fillText(detailsLabel, 860 * scale, 2070 * scale, 540 * scale);
 
-  return canvas.toDataURL("image/jpeg", 0.96);
+  return {
+    png: canvas.toDataURL("image/png"),
+    jpg: canvas.toDataURL("image/jpeg", 1),
+  };
 }

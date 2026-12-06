@@ -21,12 +21,12 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
   const [previewQr, setPreviewQr] = useState<string | null>(null);
   const [confirmGeneration, setConfirmGeneration] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<FormData | null>(null);
-  const [layout, setLayout] = useState({ qr_x: 1288, qr_y: 1928, qr_size: 205 });
+  const [layout, setLayout] = useState({ qr_x: 1225, qr_y: 1920, qr_size: 280 });
 
   useEffect(() => {
     void QRCode.toDataURL("wedding-qr-layout-preview", {
       errorCorrectionLevel: "H",
-      margin: 2,
+      margin: 3,
       width: 400,
     }).then(setPreviewQr);
   }, []);
@@ -212,10 +212,10 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
           <Image
             alt="Wedding invitation with QR code preview"
             className="h-auto w-full contrast-[1.08] saturate-[1.04]"
-            height={2400}
+            height={4800}
             priority
-            src="/Gemini_Generated_Image_18oblr18oblr18ob.jpeg"
-            width={1792}
+            src="/invitation-template-enhanced.png"
+            width={3584}
           />
           <div className="absolute z-10 bg-[#f8ebe7]" style={{ height: `${(135 / 2400) * 100}%`, left: `${(565 / 1792) * 100}%`, top: `${(1960 / 2400) * 100}%`, width: `${(570 / 1792) * 100}%` }} />
           <p

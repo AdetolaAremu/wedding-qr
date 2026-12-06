@@ -27,6 +27,7 @@ class InvitationGenerationTest extends TestCase
 
         $token = $first->json('data.token');
         $this->assertIsString($token);
+        $this->assertMatchesRegularExpression('/^[A-F0-9]{32}$/', $token);
         $this->assertDatabaseHas('invitations', [
             'invitee_id' => $invitee->id,
             'token_hash' => hash('sha256', $token),

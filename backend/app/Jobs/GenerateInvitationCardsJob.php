@@ -47,7 +47,7 @@ class GenerateInvitationCardsJob implements ShouldQueue
             try {
                 $result = $generateInvitation->handle($generation->creator, $generation->event, $invitee);
                 $image = $this->renderInvitation($template, $invitee->full_name, $invitee->table_number, $invitee->additional_guests, $result['token']);
-                $filename = $result['invitation']->reference.'-'.$this->safeName($invitee->full_name).'.jpg';
+                $filename = $result['invitation']->reference.'-'.$this->safeName($invitee->full_name).'.png';
                 $zip->addFromString($filename, $image);
                 $result['invitation']->update(['card_path' => $zipPath.'#'.$filename]);
                 $generation->increment('completed');
@@ -74,21 +74,18 @@ class GenerateInvitationCardsJob implements ShouldQueue
             'height' => 2400,
             'name' => ['x' => 860, 'y' => 2018],
             'table' => ['x' => 860, 'y' => 2070],
-            'qr' => ['x' => 1288, 'y' => 1928, 'size' => 205],
+            'qr' => ['x' => 1225, 'y' => 1920, 'size' => 280],
         ];
     }
 
     private function renderInvitation(CardTemplate $template, string $name, ?string $tableNumber, int $additionalGuests, string $token): string
     {
         $background = str_starts_with($template->background_path, 'default:')
-            ? base_path('../frontend/public/Gemini_Generated_Image_18oblr18oblr18ob.jpeg')
+            ? base_path('../frontend/public/invitation-template-enhanced.png')
             : Storage::disk('local')->path($template->background_path);
         $source = imagecreatefromstring((string) file_get_contents($background));
-        $scale = 1;
-        $canvas = imagecreatetruecolor(imagesx($source) * $scale, imagesy($source) * $scale);
-        imagecopyresampled($canvas, $source, 0, 0, 0, 0, imagesx($canvas), imagesy($canvas), imagesx($source), imagesy($source));
-        imageconvolution($canvas, [[0, -0.35, 0], [-0.35, 2.4, -0.35], [0, -0.35, 0]], 1, 0);
-        imagedestroy($source);
+        $scale = imagesx($source) / 1792;
+        $canvas = $source;
         $layout = $template->layout;
         $qrSize = (int) $layout['qr']['size'] * $scale;
         $qrResult = (new PngWriter)->write(new QrCode(data: $token, errorCorrectionLevel: ErrorCorrectionLevel::High, size: $qrSize, margin: 3));
@@ -101,13 +98,13 @@ class GenerateInvitationCardsJob implements ShouldQueue
         $tableX = (int) ($layout['table']['x'] ?? 860) * $scale;
         $tableY = (int) ($layout['table']['y'] ?? 2070) * $scale;
         $panel = imagecolorallocate($canvas, 248, 235, 231);
-        imagefilledrectangle($canvas, 565, 1960, 1135, 2095, $panel);
+        imagefilledrectangle($canvas, 565 * $scale, 1960 * $scale, 1135 * $scale, 2095 * $scale, $panel);
         $ink = imagecolorallocate($canvas, 39, 17, 43);
         $fontPath = $this->boldFontPath();
         if ($fontPath !== null) {
-            $box = imagettfbbox(42, 0, $fontPath, $label);
+            $box = imagettfbbox(42 * $scale, 0, $fontPath, $label);
             $labelWidth = $box === false ? 0 : $box[2] - $box[0];
-            imagettftext($canvas, 42, 0, $nameX - intdiv($labelWidth, 2), $nameY, $ink, $fontPath, $label);
+            imagettftext($canvas, 42 * $scale, 0, $nameX - intdiv($labelWidth, 2), $nameY, $ink, $fontPath, $label);
         } else {
             $labelWidth = imagefontwidth(5) * strlen($label);
             $labelX = $nameX - intdiv($labelWidth, 2);
@@ -121,15 +118,15 @@ class GenerateInvitationCardsJob implements ShouldQueue
             ? 'Table No: '.mb_strtoupper($tableNumber).'  •  '.$admissionLabel
             : $admissionLabel;
         if ($fontPath !== null) {
-            $box = imagettfbbox(25, 0, $fontPath, $tableLabel);
+            $box = imagettfbbox(25 * $scale, 0, $fontPath, $tableLabel);
             $tableWidth = $box === false ? 0 : $box[2] - $box[0];
-            imagettftext($canvas, 25, 0, $tableX - intdiv($tableWidth, 2), $tableY, $ink, $fontPath, $tableLabel);
+            imagettftext($canvas, 25 * $scale, 0, $tableX - intdiv($tableWidth, 2), $tableY, $ink, $fontPath, $tableLabel);
         } else {
             $tableWidth = imagefontwidth(3) * strlen($tableLabel);
             imagestring($canvas, 3, $tableX - intdiv($tableWidth, 2), $tableY - 12, $tableLabel, $ink);
         }
         ob_start();
-        imagejpeg($canvas, null, 94);
+        imagepng($canvas, null, 1);
         $image = (string) ob_get_clean();
         imagedestroy($qr);
         imagedestroy($canvas);
