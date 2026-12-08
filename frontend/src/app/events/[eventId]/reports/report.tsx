@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { getAdmissionDashboard, getAdmissionReport } from "@/lib/browser-api";
 import type { AdmissionDashboard, AdmissionReportRow } from "@/lib/browser-api";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const apiUrl = "";
 
 export function AdmissionReport({ eventId }: { eventId: number }) {
   const [rows, setRows] = useState<AdmissionReportRow[]>([]);

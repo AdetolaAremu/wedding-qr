@@ -12,7 +12,7 @@ import {
 import type { GenerationJob } from "@/lib/browser-api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const apiUrl = "";
 
 export function InvitationStudio({ eventId }: { eventId: number }) {
   const [job, setJob] = useState<GenerationJob | null>(null);

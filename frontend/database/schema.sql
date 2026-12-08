@@ -1,0 +1,138 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password VARCHAR(255) NOT NULL,
+  platform_role VARCHAR(64) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  couple_names VARCHAR(255) NOT NULL,
+  starts_at DATETIME NOT NULL,
+  timezone VARCHAR(64) NOT NULL DEFAULT 'Africa/Lagos',
+  venue VARCHAR(255) NOT NULL,
+  status ENUM('draft','active','completed','cancelled') NOT NULL DEFAULT 'draft',
+  capacity INT UNSIGNED NULL,
+  banner_path VARCHAR(1024) NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX events_created_by_index (created_by)
+);
+
+CREATE TABLE IF NOT EXISTS event_users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  role ENUM('event_administrator','access_officer') NOT NULL,
+  entrance VARCHAR(255) NULL,
+  revoked_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY event_user_unique (event_id, user_id),
+  INDEX event_users_user_index (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS invitees (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  full_name VARCHAR(255) NOT NULL,
+  submitted_at DATETIME NULL,
+  email VARCHAR(255) NULL,
+  phone VARCHAR(64) NULL,
+  attending BOOLEAN NULL,
+  additional_guests INT UNSIGNED NOT NULL DEFAULT 0,
+  comments TEXT NULL,
+  invited_by VARCHAR(255) NULL,
+  whose_guest VARCHAR(255) NULL,
+  category VARCHAR(255) NULL,
+  table_number VARCHAR(64) NULL,
+  status ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+  cancelled_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX invitees_event_index (event_id),
+  INDEX invitees_phone_index (phone)
+);
+
+CREATE TABLE IF NOT EXISTS invitations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  invitee_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  reference VARCHAR(64) NOT NULL UNIQUE,
+  token VARCHAR(255) NOT NULL UNIQUE,
+  status ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX invitations_event_index (event_id)
+);
+
+CREATE TABLE IF NOT EXISTS admissions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  invitation_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  officer_id BIGINT UNSIGNED NULL,
+  entrance VARCHAR(255) NULL,
+  method ENUM('qr','manual') NOT NULL,
+  party_size INT UNSIGNED NOT NULL DEFAULT 1,
+  presence_status ENUM('inside','outside') NOT NULL DEFAULT 'inside',
+  admitted_at DATETIME NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX admissions_event_index (event_id)
+);
+
+CREATE TABLE IF NOT EXISTS admission_attempts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  invitation_id BIGINT UNSIGNED NULL,
+  officer_id BIGINT UNSIGNED NULL,
+  entrance VARCHAR(255) NULL,
+  method ENUM('qr','manual') NOT NULL,
+  party_size INT UNSIGNED NULL,
+  presence_status ENUM('inside','outside') NULL,
+  outcome ENUM('admitted','rejected','stepped_out','stepped_in') NOT NULL,
+  reason VARCHAR(255) NULL,
+  idempotency_key VARCHAR(64) NULL UNIQUE,
+  attempted_at DATETIME NOT NULL,
+  INDEX attempts_event_index (event_id)
+);
+
+CREATE TABLE IF NOT EXISTS import_jobs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  original_filename VARCHAR(255) NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'preview_ready',
+  summary JSON NOT NULL,
+  rows_json JSON NOT NULL,
+  confirmed_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS card_templates (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  background_path VARCHAR(1024) NULL,
+  background_mime VARCHAR(128) NULL,
+  background_data LONGBLOB NULL,
+  settings JSON NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS generation_jobs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id BIGINT UNSIGNED NOT NULL,
+  status VARCHAR(32) NOT NULL,
+  total INT UNSIGNED NOT NULL DEFAULT 0,
+  completed INT UNSIGNED NOT NULL DEFAULT 0,
+  failed INT UNSIGNED NOT NULL DEFAULT 0,
+  invitation_ids JSON NOT NULL,
+  failure_details JSON NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);

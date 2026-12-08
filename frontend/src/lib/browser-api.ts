@@ -21,27 +21,7 @@ type LoginInput = {
   remember: boolean;
 };
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-function getCookie(name: string): string | null {
-  const prefix = `${name}=`;
-  const cookie = document.cookie
-    .split("; ")
-    .find((value) => value.startsWith(prefix));
-
-  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null;
-}
-
-async function initializeCsrf(): Promise<void> {
-  const response = await fetch(`${apiUrl}/sanctum/csrf-cookie`, {
-    credentials: "include",
-    headers: { Accept: "application/json" },
-  });
-
-  if (!response.ok) {
-    throw new ApiError("Unable to initialize a secure session.", response.status);
-  }
-}
+const apiUrl = "";
 
 async function parseError(response: Response): Promise<ApiError> {
   const fallback = "Something went wrong. Please try again.";
@@ -66,19 +46,11 @@ async function authenticatedRequest(
   path: string,
   options: RequestInit,
 ): Promise<Response> {
-  await initializeCsrf();
-  const csrfToken = getCookie("XSRF-TOKEN");
-
-  if (!csrfToken) {
-    throw new ApiError("Unable to verify the secure session.", 419);
-  }
-
   return fetch(`${apiUrl}${path}`, {
     ...options,
     credentials: "include",
     headers: {
       Accept: "application/json",
-      "X-XSRF-TOKEN": csrfToken,
       ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...options.headers,
     },

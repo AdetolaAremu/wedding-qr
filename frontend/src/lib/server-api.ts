@@ -1,79 +1,149 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import type { RowDataPacket } from "mysql2";
+import { unstable_rethrow } from "next/navigation";
+import { currentUser } from "@/lib/session";
+import { row, rows } from "@/lib/db";
 import type { EventRecord } from "@/types/events";
 import type { OfficerAssignment } from "@/types/officers";
 import type { Invitee, InviteePagination } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
 
-type ResourceResponse<T> = { data: T };
+type DataRow = RowDataPacket & Record<string, unknown>;
 
-async function apiGet<T>(path: string): Promise<T | null> {
-  const apiUrl = process.env.API_URL ?? "http://localhost:8000";
-  const cookieHeader = (await cookies()).toString();
+async function canAccessEvent(eventId: number): Promise<{ userId: number; canManage: boolean } | null> {
+  const user = await currentUser();
+  if (!user) return null;
+  if (user.platform_role === "platform_administrator") return { userId: user.id, canManage: true };
+  const assignment = await row<DataRow>(
+    "SELECT role FROM event_users WHERE event_id=? AND user_id=? AND revoked_at IS NULL",
+    [eventId, user.id],
+  );
+  return assignment ? { userId: user.id, canManage: assignment.role === "event_administrator" } : null;
+}
 
+function eventResource(item: DataRow, canManage: boolean): EventRecord {
+  return {
+    ...(item as unknown as EventRecord),
+    permissions: { update: canManage, manage_lifecycle: canManage },
+  };
+}
+
+function inviteeResource(item: DataRow): Invitee {
+  const invitation = item.invitation_id ? {
+    id: Number(item.invitation_id),
+    reference: String(item.reference),
+    status: item.invitation_status as "active" | "cancelled",
+  } : null;
+  const result = { ...item };
+  delete result.invitation_id;
+  delete result.reference;
+  delete result.invitation_status;
+  return {
+    ...(result as unknown as Invitee),
+    additional_guests: Number(item.additional_guests),
+    admission_allowance: 1 + Number(item.additional_guests),
+    invitation,
+  };
+}
+
+export async function getEvents(): Promise<EventRecord[] | null> {
   try {
-    const response = await fetch(`${apiUrl}${path}`, {
-      cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        Cookie: cookieHeader,
-        Origin: process.env.FRONTEND_URL ?? "http://localhost:3000",
-      },
-    });
-
-    if (!response.ok) {
-      return null;
+    const user = await currentUser();
+    if (!user) return [];
+    if (user.platform_role === "platform_administrator") {
+      const items = await rows<DataRow>("SELECT * FROM events ORDER BY starts_at DESC");
+      return items.map((item) => eventResource(item, true));
     }
-
-    return (await response.json()) as T;
-  } catch {
+    const items = await rows<DataRow>(`SELECT e.*, eu.role AS assigned_role FROM events e
+      JOIN event_users eu ON eu.event_id=e.id
+      WHERE eu.user_id=? AND eu.revoked_at IS NULL ORDER BY e.starts_at DESC`, [user.id]);
+    return items.map((item) => eventResource(item, item.assigned_role === "event_administrator"));
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load events from MySQL.", error);
     return null;
   }
 }
 
-export async function getEvents(): Promise<EventRecord[] | null> {
-  const response = await apiGet<ResourceResponse<EventRecord[]>>("/api/v1/events?per_page=100");
-
-  return response?.data ?? null;
-}
-
 export async function getEvent(id: string): Promise<EventRecord | null> {
-  const response = await apiGet<ResourceResponse<EventRecord>>(`/api/v1/events/${id}`);
-
-  return response?.data ?? null;
+  try {
+    const eventId = Number(id);
+    const access = await canAccessEvent(eventId);
+    if (!access) return null;
+    const item = await row<DataRow>("SELECT * FROM events WHERE id=?", [eventId]);
+    return item ? eventResource(item, access.canManage) : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load event from MySQL.", error);
+    return null;
+  }
 }
 
 export async function getEventOfficers(eventId: string): Promise<OfficerAssignment[] | null> {
-  const response = await apiGet<ResourceResponse<OfficerAssignment[]>>(
-    `/api/v1/events/${eventId}/officers`,
-  );
-
-  return response?.data ?? null;
+  try {
+    const id = Number(eventId);
+    if (!await canAccessEvent(id)) return null;
+    const items = await rows<DataRow>(`SELECT eu.id, u.id AS user_id, u.name, u.email, eu.role, eu.entrance,
+      IF(eu.revoked_at IS NULL,'active','revoked') AS status, eu.revoked_at
+      FROM event_users eu JOIN users u ON u.id=eu.user_id
+      WHERE eu.event_id=? AND eu.role='access_officer' ORDER BY u.name`, [id]);
+    return items as unknown as OfficerAssignment[];
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load officers from MySQL.", error);
+    return null;
+  }
 }
 
 export async function getEventInvitees(
   eventId: string,
   filters: Record<string, string | undefined>,
 ): Promise<{ invitees: Invitee[]; pagination: InviteePagination } | null> {
-  const params = new URLSearchParams({ per_page: "20" });
-  Object.entries(filters).forEach(([key, value]) => {
-    if (value) params.set(key, value);
-  });
-  const response = await apiGet<ResourceResponse<Invitee[]> & { meta: InviteePagination }>(
-    `/api/v1/events/${eventId}/invitees?${params.toString()}`,
-  );
-
-  return response ? { invitees: response.data, pagination: response.meta } : null;
+  try {
+    const id = Number(eventId);
+    if (!await canAccessEvent(id)) return null;
+    const page = Math.max(1, Number(filters.page ?? 1));
+    const perPage = 20;
+    const conditions = ["g.event_id=?"];
+    const values: unknown[] = [id];
+    for (const key of ["status", "category", "table_number"]) {
+      if (filters[key]) { conditions.push(`g.${key}=?`); values.push(filters[key]); }
+    }
+    if (filters.search) {
+      conditions.push("(g.full_name LIKE ? OR g.phone LIKE ? OR g.email LIKE ?)");
+      const query = `%${filters.search}%`;
+      values.push(query, query, query);
+    }
+    const count = await row<DataRow>(`SELECT COUNT(*) AS total FROM invitees g WHERE ${conditions.join(" AND ")}`, values);
+    const items = await rows<DataRow>(`SELECT g.*, i.id AS invitation_id, i.reference, i.status AS invitation_status
+      FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id
+      WHERE ${conditions.join(" AND ")} ORDER BY g.created_at DESC LIMIT ? OFFSET ?`,
+      [...values, perPage, (page - 1) * perPage]);
+    const total = Number(count?.total ?? 0);
+    return {
+      invitees: items.map(inviteeResource),
+      pagination: { current_page: page, last_page: Math.max(1, Math.ceil(total / perPage)), total },
+    };
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load invitees from MySQL.", error);
+    return null;
+  }
 }
 
-export async function getImportJob(
-  eventId: string,
-  importId: string,
-): Promise<ImportJob | null> {
-  const response = await apiGet<ResourceResponse<ImportJob>>(
-    `/api/v1/events/${eventId}/imports/${importId}`,
-  );
-
-  return response?.data ?? null;
+export async function getImportJob(eventId: string, importId: string): Promise<ImportJob | null> {
+  try {
+    const id = Number(eventId);
+    if (!await canAccessEvent(id)) return null;
+    const item = await row<DataRow>("SELECT * FROM import_jobs WHERE id=? AND event_id=?", [Number(importId), id]);
+    if (!item) return null;
+    const summary = typeof item.summary === "string" ? JSON.parse(item.summary) : item.summary;
+    const importRows = typeof item.rows_json === "string" ? JSON.parse(item.rows_json) : item.rows_json;
+    return { ...(item as unknown as ImportJob), summary, rows: importRows };
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load import job from MySQL.", error);
+    return null;
+  }
 }

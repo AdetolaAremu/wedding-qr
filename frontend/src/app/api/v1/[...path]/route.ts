@@ -1,0 +1,369 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { compare } from "bcryptjs";
+import JSZip from "jszip";
+import type { RowDataPacket } from "mysql2";
+import QRCode from "qrcode";
+import * as XLSX from "xlsx";
+import { NextResponse, type NextRequest } from "next/server";
+import { execute, row, rows, transaction } from "@/lib/db";
+import { createSessionToken, currentUser, sessionCookie, type SessionUser } from "@/lib/session";
+
+type Params = { path: string[] };
+type Context = { params: Promise<Params> };
+type DataRow = RowDataPacket & Record<string, unknown>;
+
+const json = (data: unknown, status = 200) => NextResponse.json({ data }, { status });
+const message = (text: string, status: number, errors?: Record<string, string[]>) =>
+  NextResponse.json({ message: text, ...(errors ? { errors } : {}) }, { status });
+const now = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+const integer = (value: string | undefined) => Number.parseInt(value ?? "", 10);
+const mysqlDate = (value: unknown) => {
+  const date = new Date(String(value ?? ""));
+  return Number.isNaN(date.getTime()) ? String(value ?? "").replace("T", " ").replace(/\.\d{3}Z$/, "") : date.toISOString().slice(0, 19).replace("T", " ");
+};
+
+async function body(request: NextRequest): Promise<Record<string, unknown>> {
+  try { return await request.json() as Record<string, unknown>; } catch { return {}; }
+}
+
+async function requireUser(): Promise<SessionUser | NextResponse> {
+  return (await currentUser()) ?? message("Unauthenticated.", 401);
+}
+
+function isResponse(value: SessionUser | NextResponse): value is NextResponse {
+  return value instanceof NextResponse;
+}
+
+async function assignment(user: SessionUser, eventId: number) {
+  if (user.platform_role === "platform_administrator") return { role: "platform_administrator", entrance: null };
+  return row<DataRow>("SELECT role, entrance FROM event_users WHERE event_id = ? AND user_id = ? AND revoked_at IS NULL", [eventId, user.id]);
+}
+
+async function requireEvent(user: SessionUser, eventId: number, administrator = false) {
+  const access = await assignment(user, eventId);
+  if (!access || (administrator && access.role === "access_officer")) return null;
+  return access;
+}
+
+function eventResource(event: DataRow, canManage = true) {
+  return { ...event, permissions: { update: canManage, manage_lifecycle: canManage } };
+}
+
+function inviteeResource(item: DataRow) {
+  const invitation = item.invitation_id ? {
+    id: Number(item.invitation_id), reference: item.reference, status: item.invitation_status,
+  } : null;
+  const invitee = { ...item };
+  delete invitee.invitation_id;
+  delete invitee.reference;
+  delete invitee.invitation_status;
+  return { ...invitee, additional_guests: Number(item.additional_guests), admission_allowance: 1 + Number(item.additional_guests), invitation };
+}
+
+async function findInvitation(eventId: number, token?: string, invitationId?: number) {
+  return row<DataRow>(`SELECT i.*, g.full_name, g.category, g.table_number, g.phone, g.additional_guests,
+    g.status AS guest_status, a.id AS admission_id, a.admitted_at, a.presence_status, a.party_size
+    FROM invitations i JOIN invitees g ON g.id=i.invitee_id
+    LEFT JOIN admissions a ON a.invitation_id=i.id
+    WHERE i.event_id=? AND ${token ? "i.token=?" : "i.id=?"}`, [eventId, token ?? invitationId]);
+}
+
+function verification(invitation: DataRow | null) {
+  const active = invitation && invitation.status === "active" && invitation.guest_status === "active";
+  return {
+    valid: Boolean(active), reason: active ? null : invitation ? "cancelled" : "not_found",
+    message: active ? "Invitation verified." : invitation ? "This invitation has been cancelled." : "Invitation not found.",
+    invitation_id: invitation?.id ?? null, reference: invitation?.reference ?? null,
+    guest_name: invitation?.full_name ?? null, category: invitation?.category ?? null,
+    table_number: invitation?.table_number ?? null, admitted: Boolean(invitation?.admission_id),
+    admitted_at: invitation?.admitted_at ?? null, presence_status: invitation?.presence_status ?? null,
+    admission_allowance: invitation ? 1 + Number(invitation.additional_guests) : 0,
+  };
+}
+
+async function recordAdmission(user: SessionUser, eventId: number, invitation: DataRow, method: "qr" | "manual", idempotencyKey: string) {
+  const access = await assignment(user, eventId);
+  const existingAttempt = await row<DataRow>("SELECT id FROM admission_attempts WHERE idempotency_key=?", [idempotencyKey]);
+  if (existingAttempt || invitation.admission_id) return {
+    admitted: true, idempotent: true, reason: null, message: "Guest was already admitted.",
+    invitation_id: invitation.id, reference: invitation.reference, guest_name: invitation.full_name,
+    category: invitation.category, table_number: invitation.table_number, admitted_at: invitation.admitted_at,
+    party_size: Number(invitation.party_size ?? (1 + Number(invitation.additional_guests))),
+    presence_status: invitation.presence_status ?? "inside",
+  };
+  const partySize = 1 + Number(invitation.additional_guests);
+  const admittedAt = now();
+  await transaction(async (connection) => {
+    await connection.execute(`INSERT INTO admissions
+      (event_id, invitation_id, officer_id, entrance, method, party_size, presence_status, admitted_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'inside', ?)`, [eventId, invitation.id, user.id, access?.entrance ?? null, method, partySize, admittedAt]);
+    await connection.execute(`INSERT INTO admission_attempts
+      (event_id, invitation_id, officer_id, entrance, method, party_size, presence_status, outcome, idempotency_key, attempted_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'inside', 'admitted', ?, ?)`, [eventId, invitation.id, user.id, access?.entrance ?? null, method, partySize, idempotencyKey, admittedAt]);
+  });
+  return {
+    admitted: true, idempotent: false, reason: null, message: "Guest admitted successfully.",
+    invitation_id: invitation.id, reference: invitation.reference, guest_name: invitation.full_name,
+    category: invitation.category, table_number: invitation.table_number, admitted_at: admittedAt,
+    party_size: partySize, presence_status: "inside",
+  };
+}
+
+async function handle(request: NextRequest, context: Context) {
+  const { path } = await context.params;
+  const method = request.method;
+
+  if (path[0] === "health") return json({ status: "ok", runtime: "nextjs" });
+
+  if (path[0] === "auth" && path[1] === "login" && method === "POST") {
+    const input = await body(request);
+    const email = String(input.email ?? "").trim().toLowerCase();
+    const user = await row<DataRow>("SELECT * FROM users WHERE email=?", [email]);
+    if (!user || !await compare(String(input.password ?? ""), String(user.password))) return message("The provided credentials are incorrect.", 422, { email: ["The provided credentials are incorrect."] });
+    const response = json({ authenticated: true });
+    response.cookies.set(sessionCookie, createSessionToken(Number(user.id), Boolean(input.remember)), {
+      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/",
+      maxAge: (input.remember ? 30 : 1) * 24 * 60 * 60,
+    });
+    return response;
+  }
+
+  if (path[0] === "auth" && path[1] === "logout" && method === "DELETE") {
+    const response = json({ authenticated: false });
+    response.cookies.set(sessionCookie, "", { expires: new Date(0), path: "/" });
+    return response;
+  }
+
+  const user = await requireUser();
+  if (isResponse(user)) return user;
+
+  if (path[0] === "auth" && path[1] === "me") {
+    const assignments = await rows<DataRow>(`SELECT eu.event_id, e.name AS event_name, eu.role, eu.entrance
+      FROM event_users eu JOIN events e ON e.id=eu.event_id WHERE eu.user_id=? AND eu.revoked_at IS NULL`, [user.id]);
+    return json({ id: user.id, name: user.name, email: user.email, platform_role: user.platform_role, event_assignments: assignments });
+  }
+
+  if (path[0] !== "events") return message("Not found.", 404);
+
+  if (path.length === 1 && method === "GET") {
+    const list = user.platform_role === "platform_administrator"
+      ? await rows<DataRow>("SELECT * FROM events ORDER BY starts_at DESC")
+      : await rows<DataRow>(`SELECT e.* FROM events e JOIN event_users eu ON eu.event_id=e.id
+          WHERE eu.user_id=? AND eu.revoked_at IS NULL ORDER BY e.starts_at DESC`, [user.id]);
+    return json(list.map((item) => eventResource(item, user.platform_role === "platform_administrator" || item.created_by === user.id)));
+  }
+
+  if (path.length === 1 && method === "POST") {
+    const input = await body(request);
+    const required = ["name", "couple_names", "starts_at", "timezone", "venue"];
+    const errors = Object.fromEntries(required.filter((key) => !input[key]).map((key) => [key, ["This field is required."]]));
+    if (Object.keys(errors).length) return message("The given data was invalid.", 422, errors);
+    const result = await execute(`INSERT INTO events (name,couple_names,starts_at,timezone,venue,capacity,created_by)
+      VALUES (?,?,?,?,?,?,?)`, [input.name, input.couple_names, mysqlDate(input.starts_at), input.timezone, input.venue, input.capacity || null, user.id]);
+    await execute("INSERT INTO event_users (event_id,user_id,role) VALUES (?,?,'event_administrator')", [result.insertId, user.id]);
+    const event = await row<DataRow>("SELECT * FROM events WHERE id=?", [result.insertId]);
+    return json(eventResource(event!), 201);
+  }
+
+  const eventId = integer(path[1]);
+  if (!Number.isFinite(eventId)) return message("Not found.", 404);
+  const access = await requireEvent(user, eventId);
+  if (!access) return message("Forbidden.", 403);
+
+  if (path.length === 2 && method === "GET") {
+    const event = await row<DataRow>("SELECT * FROM events WHERE id=?", [eventId]);
+    return event ? json(eventResource(event, access.role !== "access_officer")) : message("Not found.", 404);
+  }
+
+  if (path.length === 2 && method === "PATCH") {
+    if (!await requireEvent(user, eventId, true)) return message("Forbidden.", 403);
+    const input = await body(request);
+    await execute(`UPDATE events SET name=?,couple_names=?,starts_at=?,timezone=?,venue=?,capacity=? WHERE id=?`,
+      [input.name, input.couple_names, mysqlDate(input.starts_at), input.timezone, input.venue, input.capacity || null, eventId]);
+    return json(eventResource((await row<DataRow>("SELECT * FROM events WHERE id=?", [eventId]))!));
+  }
+
+  if (["activation", "completion", "cancellation"].includes(path[2]) && method === "POST") {
+    if (!await requireEvent(user, eventId, true)) return message("Forbidden.", 403);
+    const status = path[2] === "activation" ? "active" : path[2] === "completion" ? "completed" : "cancelled";
+    await execute("UPDATE events SET status=? WHERE id=?", [status, eventId]);
+    return json(eventResource((await row<DataRow>("SELECT * FROM events WHERE id=?", [eventId]))!));
+  }
+
+  if (path[2] === "officers") {
+    if (method === "GET" && path.length === 3) {
+      return json(await rows<DataRow>(`SELECT eu.id, u.id AS user_id, u.name, u.email, eu.role, eu.entrance,
+        IF(eu.revoked_at IS NULL,'active','revoked') AS status, eu.revoked_at FROM event_users eu
+        JOIN users u ON u.id=eu.user_id WHERE eu.event_id=? AND eu.role='access_officer' ORDER BY u.name`, [eventId]));
+    }
+    if (method === "POST" && path.length === 3) {
+      const input = await body(request);
+      if (!input.email || !input.name || !input.password) return message("Name, email and password are required.", 422);
+      const { hash } = await import("bcryptjs");
+      let officer = await row<DataRow>("SELECT id FROM users WHERE email=?", [String(input.email).toLowerCase()]);
+      if (!officer) {
+        const created = await execute("INSERT INTO users (name,email,password) VALUES (?,?,?)", [input.name, String(input.email).toLowerCase(), await hash(String(input.password), 12)]);
+        officer = { id: created.insertId } as DataRow;
+      }
+      await execute(`INSERT INTO event_users (event_id,user_id,role,entrance,revoked_at) VALUES (?,?,'access_officer',?,NULL)
+        ON DUPLICATE KEY UPDATE role='access_officer',entrance=VALUES(entrance),revoked_at=NULL`, [eventId, officer.id, input.entrance || null]);
+      const assignmentRow = await row<DataRow>(`SELECT eu.id,u.id AS user_id,u.name,u.email,eu.role,eu.entrance,'active' AS status,eu.revoked_at
+        FROM event_users eu JOIN users u ON u.id=eu.user_id WHERE eu.event_id=? AND eu.user_id=?`, [eventId, officer.id]);
+      return json(assignmentRow, 201);
+    }
+    if (method === "POST" && path.length === 5) {
+      await execute(`UPDATE event_users SET revoked_at=${path[4] === "revocation" ? "NOW()" : "NULL"} WHERE id=? AND event_id=?`, [integer(path[3]), eventId]);
+      const item = await row<DataRow>(`SELECT eu.id,u.id AS user_id,u.name,u.email,eu.role,eu.entrance,
+        IF(eu.revoked_at IS NULL,'active','revoked') AS status,eu.revoked_at FROM event_users eu JOIN users u ON u.id=eu.user_id WHERE eu.id=?`, [integer(path[3])]);
+      return json(item);
+    }
+  }
+
+  if (path[2] === "invitees") {
+    if (method === "GET" && path.length === 3) {
+      const url = new URL(request.url); const page = Math.max(1, integer(url.searchParams.get("page") ?? "1")); const perPage = 20;
+      const conditions = ["g.event_id=?"]; const values: unknown[] = [eventId];
+      for (const key of ["status", "category", "table_number"]) if (url.searchParams.get(key)) { conditions.push(`g.${key}=?`); values.push(url.searchParams.get(key)); }
+      if (url.searchParams.get("search")) { conditions.push("(g.full_name LIKE ? OR g.phone LIKE ? OR g.email LIKE ?)"); const q = `%${url.searchParams.get("search")}%`; values.push(q, q, q); }
+      const count = await row<DataRow>(`SELECT COUNT(*) AS total FROM invitees g WHERE ${conditions.join(" AND ")}`, values);
+      const list = await rows<DataRow>(`SELECT g.*,i.id AS invitation_id,i.reference,i.status AS invitation_status FROM invitees g
+        LEFT JOIN invitations i ON i.invitee_id=g.id WHERE ${conditions.join(" AND ")} ORDER BY g.created_at DESC LIMIT ? OFFSET ?`, [...values, perPage, (page - 1) * perPage]);
+      return NextResponse.json({ data: list.map(inviteeResource), meta: { current_page: page, last_page: Math.max(1, Math.ceil(Number(count?.total ?? 0) / perPage)), total: Number(count?.total ?? 0) } });
+    }
+    if ((method === "POST" && path.length === 3) || (method === "PATCH" && path.length === 4)) {
+      const input = await body(request); if (!input.full_name) return message("The given data was invalid.", 422, { full_name: ["Full name is required."] });
+      const values = [input.full_name,input.email || null,input.phone || null,input.invited_by || null,input.category || null,input.table_number || null,Number(input.additional_guests ?? 0)];
+      let id = integer(path[3]);
+      if (method === "POST") { const result = await execute(`INSERT INTO invitees (event_id,full_name,email,phone,invited_by,category,table_number,additional_guests) VALUES (?,?,?,?,?,?,?,?)`, [eventId,...values]); id = result.insertId; }
+      else await execute(`UPDATE invitees SET full_name=?,email=?,phone=?,invited_by=?,category=?,table_number=?,additional_guests=? WHERE id=? AND event_id=?`, [...values,id,eventId]);
+      const item = await row<DataRow>(`SELECT g.*,i.id AS invitation_id,i.reference,i.status AS invitation_status FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id WHERE g.id=?`, [id]);
+      return json(inviteeResource(item!), method === "POST" ? 201 : 200);
+    }
+    if (method === "POST" && path[4] === "cancellation") {
+      await execute("UPDATE invitees SET status='cancelled',cancelled_at=NOW() WHERE id=? AND event_id=?", [integer(path[3]),eventId]);
+      await execute("UPDATE invitations SET status='cancelled' WHERE invitee_id=?", [integer(path[3])]);
+      const item = await row<DataRow>(`SELECT g.*,i.id AS invitation_id,i.reference,i.status AS invitation_status FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id WHERE g.id=?`, [integer(path[3])]);
+      return json(inviteeResource(item!));
+    }
+    if (method === "POST" && path[4] === "invitation") return json(await makeInvitation(eventId, integer(path[3])), 201);
+  }
+
+  if (path[2] === "admissions") {
+    if (method === "POST" && path[3] === "verify") { const input = await body(request); return json(verification(await findInvitation(eventId, String(input.token ?? "")))); }
+    if (method === "POST" && path.length === 3) {
+      const input = await body(request); const invitation = await findInvitation(eventId, String(input.token ?? ""));
+      if (!invitation || invitation.status !== "active" || invitation.guest_status !== "active") return json({ ...verification(invitation), admitted: false });
+      return json(await recordAdmission(user,eventId,invitation,"qr",String(input.idempotency_key ?? randomUUID())));
+    }
+    if (method === "GET" && path[3] === "search") {
+      const q = `%${new URL(request.url).searchParams.get("q") ?? ""}%`;
+      const list = await rows<DataRow>(`SELECT i.id AS invitation_id,i.reference,g.full_name AS guest_name,g.phone,g.category,g.table_number,g.additional_guests,
+        1+g.additional_guests AS admission_allowance,i.status,IF(a.id IS NULL,0,1) AS admitted,a.admitted_at,a.presence_status
+        FROM invitations i JOIN invitees g ON g.id=i.invitee_id LEFT JOIN admissions a ON a.invitation_id=i.id
+        WHERE i.event_id=? AND (g.full_name LIKE ? OR g.phone LIKE ? OR i.reference LIKE ?) ORDER BY g.full_name LIMIT 30`, [eventId,q,q,q]);
+      return json(list);
+    }
+    if (method === "POST" && path[3] === "manual") { const input = await body(request); const invitation = await findInvitation(eventId,undefined,Number(input.invitation_id)); return invitation ? json(await recordAdmission(user,eventId,invitation,"manual",String(input.idempotency_key ?? randomUUID()))) : message("Invitation not found.",404); }
+    if (method === "POST" && (path[3] === "movement" || path[3] === "manual") && path[4] === "status" || method === "POST" && path[3] === "movement") {
+      const input = await body(request); const invitation = path[3] === "movement" ? await findInvitation(eventId,String(input.token ?? "")) : await findInvitation(eventId,undefined,Number(input.invitation_id));
+      if (!invitation?.admission_id) return message("Guest has not been admitted.",422);
+      const action = path[3] === "movement" ? (input.direction === "out" ? "step_out" : "step_in") : String(input.action);
+      if (action === "reject") { await execute("INSERT INTO admission_attempts (event_id,invitation_id,officer_id,method,outcome,reason,attempted_at) VALUES (?,?,?,'manual','rejected','Rejected by officer',NOW())",[eventId,invitation.id,user.id]); return json({ guest_name: invitation.full_name,presence_status:invitation.presence_status,message:"Entry rejected." }); }
+      const presence = action === "step_out" ? "outside" : "inside"; const outcome = action === "step_out" ? "stepped_out" : "stepped_in";
+      await execute("UPDATE admissions SET presence_status=? WHERE invitation_id=?",[presence,invitation.id]);
+      await execute("INSERT INTO admission_attempts (event_id,invitation_id,officer_id,method,presence_status,outcome,attempted_at) VALUES (?,?,?,'manual',?,?,NOW())",[eventId,invitation.id,user.id,presence,outcome]);
+      return json({ guest_name: invitation.full_name,table_number: invitation.table_number,presence_status:presence,message:presence === "inside" ? "Guest stepped back in." : "Guest stepped out." });
+    }
+    if (method === "GET" && path[3] === "dashboard") {
+      const stats = await row<DataRow>(`SELECT
+        (SELECT COUNT(*) FROM invitees WHERE event_id=? AND status='active') active_guests,
+        (SELECT COUNT(*) FROM invitations WHERE event_id=? AND status='active') invitations_issued,
+        COUNT(*) admitted,COALESCE(SUM(party_size),0) people_admitted,
+        SUM(presence_status='inside') currently_inside,SUM(presence_status='outside') currently_outside
+        FROM admissions WHERE event_id=?`,[eventId,eventId,eventId]);
+      const rejected = await row<DataRow>("SELECT COUNT(*) total FROM admission_attempts WHERE event_id=? AND outcome='rejected'",[eventId]);
+      const recent = await rows<DataRow>(`SELECT a.id,g.full_name guest_name,i.reference,g.category,g.table_number,u.name officer_name,a.entrance,a.method,a.admitted_at FROM admissions a JOIN invitations i ON i.id=a.invitation_id JOIN invitees g ON g.id=i.invitee_id LEFT JOIN users u ON u.id=a.officer_id WHERE a.event_id=? ORDER BY a.admitted_at DESC LIMIT 20`,[eventId]);
+      return json({ summary: { ...stats, remaining:Number(stats?.invitations_issued ?? 0)-Number(stats?.admitted ?? 0), rejected_attempts:Number(rejected?.total ?? 0) }, recent_admissions:recent, generated_at:new Date().toISOString() });
+    }
+  }
+
+  if (path[2] === "reports" && path[3] === "admissions") {
+    const list = await admissionReport(eventId, new URL(request.url).searchParams);
+    if (path[4] === "export") {
+      const header = "Guest,Reference,Table,Officer,Entrance,Method,Party size,Presence,Outcome,Reason,Attempted at\n";
+      const csv = header + list.map((item) => [item.guest_name,item.reference,item.table_number,item.officer_name,item.entrance,item.method,item.party_size,item.presence_status,item.outcome,item.reason,item.attempted_at].map(csvCell).join(",")).join("\n");
+      return new NextResponse(csv,{ headers:{"Content-Type":"text/csv","Content-Disposition":`attachment; filename=admissions-${eventId}.csv`} });
+    }
+    return json(list);
+  }
+
+  if (path[2] === "imports") return handleImports(request,path,eventId);
+  if (path[2] === "generations") return handleGenerations(request,path,eventId);
+  if (path[2] === "card-template" && method === "POST") {
+    const form=await request.formData();
+    const settings={qr_x:Number(form.get("qr_x")??1225),qr_y:Number(form.get("qr_y")??1920),qr_size:Number(form.get("qr_size")??280)};
+    const background=form.get("background");
+    if(background instanceof File && background.size>0){
+      if(!["image/png","image/jpeg"].includes(background.type)||background.size>10*1024*1024)return message("Background must be a PNG or JPEG no larger than 10 MB.",422);
+      await execute(`INSERT INTO card_templates (event_id,background_mime,background_data,settings) VALUES (?,?,?,?)
+        ON DUPLICATE KEY UPDATE background_mime=VALUES(background_mime),background_data=VALUES(background_data),settings=VALUES(settings)`,[eventId,background.type,Buffer.from(await background.arrayBuffer()),JSON.stringify(settings)]);
+    }else{
+      await execute(`INSERT INTO card_templates (event_id,settings) VALUES (?,?) ON DUPLICATE KEY UPDATE settings=VALUES(settings)`,[eventId,JSON.stringify(settings)]);
+    }
+    return json({ saved:true });
+  }
+  if (path[2] === "invitations" && path[4] === "regeneration" && method === "POST") { const old=await row<DataRow>("SELECT invitee_id FROM invitations WHERE id=? AND event_id=?",[integer(path[3]),eventId]); return old ? json(await makeInvitation(eventId,Number(old.invitee_id),true)) : message("Not found.",404); }
+  return message("Not found.",404);
+}
+
+async function makeInvitation(eventId:number,inviteeId:number,regenerate=false) {
+  const existing=await row<DataRow>("SELECT * FROM invitations WHERE event_id=? AND invitee_id=?",[eventId,inviteeId]);
+  if (existing && !regenerate) return existing;
+  const reference=`WED-${eventId}-${inviteeId}-${randomBytes(2).toString("hex").toUpperCase()}`; const token=randomBytes(32).toString("base64url");
+  if (existing) { await execute("UPDATE invitations SET reference=?,token=?,status='active' WHERE id=?",[reference,token,existing.id]); return { ...existing,reference,token,status:"active" }; }
+  const result=await execute("INSERT INTO invitations (event_id,invitee_id,reference,token) VALUES (?,?,?,?)",[eventId,inviteeId,reference,token]);
+  return { id:result.insertId,invitee_id:inviteeId,reference,token,status:"active" };
+}
+
+async function handleImports(request:NextRequest,path:string[],eventId:number) {
+  if (request.method==="GET" && path[3]==="template") { const csv="full_name,email,phone,additional_guests,category,table_number\n"; return new NextResponse(csv,{headers:{"Content-Type":"text/csv","Content-Disposition":"attachment; filename=guest-import-template.csv"}}); }
+  if (request.method==="POST" && path.length===3) {
+    const form=await request.formData(); const file=form.get("file"); if (!(file instanceof File)) return message("Please select a file.",422);
+    const workbook=XLSX.read(await file.arrayBuffer()); const raw=XLSX.utils.sheet_to_json<Record<string,unknown>>(workbook.Sheets[workbook.SheetNames[0]],{defval:null});
+    const parsed=[]; let valid=0; let invalid=0; let duplicate=0;
+    for (let index=0;index<raw.length;index++) { const data=raw[index]; const errors:Record<string,string[]>={}; if(!String(data.full_name??"").trim()) errors.full_name=["Full name is required."];
+      const exists=data.phone ? await row<DataRow>("SELECT id FROM invitees WHERE event_id=? AND phone=?",[eventId,String(data.phone)]) : null; const status=Object.keys(errors).length?"invalid":exists?"duplicate":"valid"; if(status==="valid")valid++;else if(status==="invalid")invalid++;else duplicate++;
+      parsed.push({id:index+1,row_number:index+2,data,status,errors,duplicate_of_invitee_id:exists?.id??null}); }
+    const summary={valid,invalid,duplicate,imported:0}; const result=await execute("INSERT INTO import_jobs (event_id,original_filename,status,summary,rows_json) VALUES (?,?,'preview_ready',?,?)",[eventId,file.name,JSON.stringify(summary),JSON.stringify(parsed)]);
+    return json({id:result.insertId,event_id:eventId,original_filename:file.name,status:"preview_ready",summary,confirmed_at:null,completed_at:null,rows:parsed,created_at:new Date().toISOString()},201);
+  }
+  const importId=integer(path[3]); const job=await row<DataRow>("SELECT * FROM import_jobs WHERE id=? AND event_id=?",[importId,eventId]); if(!job)return message("Not found.",404);
+  if(request.method==="GET")return json(importResource(job));
+  if(request.method==="POST"&&path[4]==="confirm") { const importedRows=JSON.parse(String(job.rows_json)) as Array<{data:Record<string,unknown>;status:string}>; let imported=0;
+    for(const item of importedRows)if(item.status==="valid"){const data=item.data;await execute("INSERT INTO invitees (event_id,full_name,email,phone,additional_guests,category,table_number) VALUES (?,?,?,?,?,?,?)",[eventId,data.full_name,data.email||null,data.phone||null,Number(data.additional_guests??0),data.category||null,data.table_number||null]);item.status="imported";imported++;}
+    const summary={...(typeof job.summary==="string"?JSON.parse(job.summary):job.summary),imported}; await execute("UPDATE import_jobs SET status='completed',summary=?,rows_json=?,confirmed_at=NOW(),completed_at=NOW() WHERE id=?",[JSON.stringify(summary),JSON.stringify(importedRows),importId]);
+    return json({...importResource(job),status:"completed",summary,rows:importedRows,confirmed_at:new Date().toISOString(),completed_at:new Date().toISOString()}); }
+  return message("Not found.",404);
+}
+
+function importResource(job:DataRow){return {...job,summary:typeof job.summary==="string"?JSON.parse(job.summary):job.summary,rows:typeof job.rows_json==="string"?JSON.parse(job.rows_json):job.rows_json,rows_json:undefined};}
+
+async function handleGenerations(request:NextRequest,path:string[],eventId:number){
+  if(request.method==="POST"&&path.length===3){const input=await body(request);const ids=Array.isArray(input.invitee_ids)?input.invitee_ids:[];let invitations:DataRow[];
+    if(ids.length){const placeholders=ids.map(()=>"?").join(",");invitations=await rows<DataRow>(`SELECT * FROM invitations WHERE event_id=? AND invitee_id IN (${placeholders})`,[eventId,...ids]);for(const id of ids)if(!invitations.some(i=>Number(i.invitee_id)===Number(id)))await makeInvitation(eventId,Number(id));invitations=await rows<DataRow>(`SELECT * FROM invitations WHERE event_id=? AND invitee_id IN (${placeholders})`,[eventId,...ids]);}
+    else {const guests=await rows<DataRow>("SELECT id FROM invitees WHERE event_id=? AND status='active'",[eventId]);for(const guest of guests)await makeInvitation(eventId,Number(guest.id));invitations=await rows<DataRow>("SELECT * FROM invitations WHERE event_id=? AND status='active'",[eventId]);}
+    const result=await execute("INSERT INTO generation_jobs (event_id,status,total,completed,invitation_ids) VALUES (?,'completed',?,?,?)",[eventId,invitations.length,invitations.length,JSON.stringify(invitations.map(i=>i.id))]);return json({id:result.insertId,status:"completed",total:invitations.length,completed:invitations.length,failed:0,download_ready:true,failure_details:null},201);}
+  const job=await row<DataRow>("SELECT * FROM generation_jobs WHERE id=? AND event_id=?",[integer(path[3]),eventId]);if(!job)return message("Not found.",404);
+  if(path[4]==="download"){const ids=(typeof job.invitation_ids==="string"?JSON.parse(job.invitation_ids):job.invitation_ids) as number[];if(!ids.length)return message("No invitations generated.",422);const placeholders=ids.map(()=>"?").join(",");const invitations=await rows<DataRow>(`SELECT i.*,g.full_name,g.table_number,e.name event_name,e.couple_names,e.starts_at,e.venue FROM invitations i JOIN invitees g ON g.id=i.invitee_id JOIN events e ON e.id=i.event_id WHERE i.id IN (${placeholders})`,ids);const zip=new JSZip();
+    const template=await row<DataRow>("SELECT background_mime,background_data,settings FROM card_templates WHERE event_id=?",[eventId]);
+    const settings=(typeof template?.settings==="string"?JSON.parse(template.settings):template?.settings) as {qr_x?:number;qr_y?:number;qr_size?:number}|undefined;
+    const background=template?.background_data ? `data:${template.background_mime};base64,${Buffer.from(template.background_data as Buffer).toString("base64")}` : "/invitation-template-enhanced.png";
+    for(const item of invitations){const qr=await QRCode.toDataURL(String(item.token),{width:500,margin:2,errorCorrectionLevel:"H"});const qrX=settings?.qr_x??1225;const qrY=settings?.qr_y??1920;const qrSize=settings?.qr_size??280;zip.file(`${String(item.full_name).replace(/[^a-z0-9]+/gi,"-")}-${item.reference}.html`,`<!doctype html><meta charset="utf-8"><title>${escapeHtml(String(item.full_name))}</title><style>*{box-sizing:border-box}body{margin:0;background:#eee;font-family:system-ui}.card{position:relative;width:1792px;height:2400px;margin:auto;background:#fff;overflow:hidden}.art{width:100%;height:100%;object-fit:cover}.qr{position:absolute;left:${qrX}px;top:${qrY}px;width:${qrSize}px;height:${qrSize}px}.guest{position:absolute;left:565px;top:1970px;width:570px;text-align:center;font-size:30px;font-weight:700;color:#27112b}.reference{position:absolute;left:${qrX}px;top:${qrY+qrSize+10}px;width:${qrSize}px;text-align:center;font-size:16px}@media print{body{background:#fff}.card{width:100vw;height:auto;aspect-ratio:1792/2400}}</style><div class="card"><img class="art" src="${background}"><div class="guest">${escapeHtml(String(item.full_name))}${item.table_number?` · Table ${escapeHtml(String(item.table_number))}`:""}</div><img class="qr" src="${qr}"><div class="reference">${item.reference}</div></div>`);}const content=await zip.generateAsync({type:"uint8array"});return new NextResponse(Buffer.from(content),{headers:{"Content-Type":"application/zip","Content-Disposition":`attachment; filename=invitations-${eventId}.zip`}});}
+  return json({id:job.id,status:job.status,total:Number(job.total),completed:Number(job.completed),failed:Number(job.failed),download_ready:job.status==="completed",failure_details:job.failure_details});
+}
+
+async function admissionReport(eventId:number,params:URLSearchParams){const conditions=["t.event_id=?"];const values:unknown[]=[eventId];for(const [key,column] of [["method","t.method"],["outcome","t.outcome"],["entrance","t.entrance"],["officer_id","t.officer_id"]])if(params.get(key)){conditions.push(`${column}=?`);values.push(params.get(key));}if(params.get("from")){conditions.push("t.attempted_at>=?");values.push(mysqlDate(params.get("from")));}if(params.get("to")){conditions.push("t.attempted_at<=?");values.push(mysqlDate(params.get("to")));}return rows<DataRow>(`SELECT t.id,g.full_name guest_name,i.reference,g.table_number,u.name officer_name,t.entrance,t.method,t.party_size,t.presence_status,t.outcome,t.reason,t.attempted_at FROM admission_attempts t LEFT JOIN invitations i ON i.id=t.invitation_id LEFT JOIN invitees g ON g.id=i.invitee_id LEFT JOIN users u ON u.id=t.officer_id WHERE ${conditions.join(" AND ")} ORDER BY t.attempted_at DESC`,values);}
+function csvCell(value:unknown){const text=String(value??"");return `"${text.replaceAll('"','""')}"`;}
+function escapeHtml(value:string){return value.replace(/[&<>"']/g,(character)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character]!);}
+
+export const GET=handle; export const POST=handle; export const PATCH=handle; export const DELETE=handle;

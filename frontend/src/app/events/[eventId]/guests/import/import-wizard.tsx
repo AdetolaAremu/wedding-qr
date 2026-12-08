@@ -60,7 +60,7 @@ export function ImportWizard({ eventId }: { eventId: number }) {
         </p>
         <a
           className="mt-3 inline-block text-sm font-semibold text-wine underline underline-offset-4"
-          href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/events/${eventId}/imports/template`}
+          href={`/api/v1/events/${eventId}/imports/template`}
         >
           Download Excel template
         </a>
