@@ -420,14 +420,35 @@ export async function startCardGeneration(eventId: number, inviteeIds?: number[]
   return ((await response.json()) as { data: GenerationJob }).data;
 }
 
-export type InvitationEmailResult = { sent: number; skipped: number; failed: number; message: string };
+export type InvitationEmailJob = {
+  id: number;
+  status: "pending" | "processing" | "completed" | "partially_completed" | "failed";
+  total: number;
+  processed: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  message: string;
+};
 
-export async function sendInvitationEmails(eventId: number, inviteeIds: number[], subject?: string): Promise<InvitationEmailResult> {
-  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/email`, {
+export async function startInvitationEmailJob(eventId: number, inviteeIds: number[], subject?: string): Promise<InvitationEmailJob> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/email-jobs`, {
     method: "POST", body: JSON.stringify({ invitee_ids: inviteeIds, subject }),
   });
   if (!response.ok) throw await parseError(response);
-  return ((await response.json()) as { data: InvitationEmailResult }).data;
+  return ((await response.json()) as { data: InvitationEmailJob }).data;
+}
+
+export async function processInvitationEmailJob(eventId: number, jobId: number): Promise<InvitationEmailJob> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/email-jobs/${jobId}/process`, { method: "POST" });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: InvitationEmailJob }).data;
+}
+
+export async function getLatestInvitationEmailJob(eventId: number): Promise<InvitationEmailJob | null> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/email-jobs`, { method: "GET" });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: InvitationEmailJob | null }).data;
 }
 
 export async function getGeneration(eventId: number, generationId: number): Promise<GenerationJob> {

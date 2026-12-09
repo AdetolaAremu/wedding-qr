@@ -6,11 +6,13 @@ import QRCode from "qrcode";
 import {
   ApiError,
   getGeneration,
+  getLatestInvitationEmailJob,
+  processInvitationEmailJob,
   saveCardTemplate,
-  sendInvitationEmails,
+  startInvitationEmailJob,
   startCardGeneration,
 } from "@/lib/browser-api";
-import type { GenerationJob } from "@/lib/browser-api";
+import type { GenerationJob, InvitationEmailJob } from "@/lib/browser-api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { InvitationCandidate } from "@/types/invitees";
 
@@ -25,6 +27,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   const [confirmGeneration, setConfirmGeneration] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState(false);
   const [emailResult, setEmailResult] = useState<string | null>(null);
+  const [emailJob, setEmailJob] = useState<InvitationEmailJob | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<FormData | null>(null);
   const [layout, setLayout] = useState({ qr_x: 1225, qr_y: 1920, qr_size: 280 });
   const [selectedIds, setSelectedIds] = useState(() => new Set(candidates.map((guest) => guest.id)));
@@ -33,7 +36,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   const [rsvpStatus, setRsvpStatus] = useState("all");
   const [invitationStatus, setInvitationStatus] = useState("all");
   const [emailStatus, setEmailStatus] = useState("all");
-  const [emailedIds, setEmailedIds] = useState(() => new Set(candidates.filter((guest) => guest.email_sent_at).map((guest) => guest.id)));
+  const [emailedIds] = useState(() => new Set(candidates.filter((guest) => guest.email_sent_at).map((guest) => guest.id)));
 
   const categories = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.category).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
   const rsvpStatuses = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.rsvp_status).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
@@ -73,6 +76,27 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
     }, 2_000);
     return () => window.clearInterval(timer);
   }, [eventId, job]);
+
+  useEffect(() => {
+    void getLatestInvitationEmailJob(eventId).then((latest) => {
+      if (latest) { setEmailJob(latest); setEmailResult(latest.message); }
+    }).catch(() => { /* a previous email job is optional */ });
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!emailJob || !["pending", "processing"].includes(emailJob.status)) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const updated = await processInvitationEmailJob(eventId, emailJob.id);
+        setEmailJob(updated);
+        setEmailResult(updated.message);
+      } catch (caught) {
+        setError(caught instanceof ApiError ? caught.message : "Unable to continue the email job.");
+        setEmailJob((current) => current ? { ...current } : current);
+      }
+    }, emailJob.processed === 0 ? 100 : 1_500);
+    return () => window.clearTimeout(timer);
+  }, [emailJob, eventId]);
 
   function requestTemplateSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,9 +142,9 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
     const eligibleIds = selectedCandidates.filter((guest) => validEmail(guest.email)).map((guest) => guest.id);
     setBusy(true); setError(null); setEmailResult(null);
     try {
-      const result = await sendInvitationEmails(eventId, eligibleIds);
-      setEmailResult(result.message);
-      if (result.failed === 0) setEmailedIds((current) => new Set([...current, ...eligibleIds]));
+      const result = await startInvitationEmailJob(eventId, eligibleIds);
+      setEmailJob(result);
+      setEmailResult(`Email job queued for ${result.total} guests.`);
       setConfirmEmail(false);
     } catch (caught) { setError(caught instanceof ApiError ? caught.message : "Unable to send invitation emails."); }
     finally { setBusy(false); }
@@ -219,8 +243,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             type="button"
           >
             Generate {selectedCandidates.length} selected invitation{selectedCandidates.length === 1 ? "" : "s"}
-          </button><button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button></div>
-          {emailResult ? <p className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage">{emailResult}</p> : null}
+          </button><button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0 || Boolean(emailJob && ["pending","processing"].includes(emailJob.status))} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button></div>
+          {emailResult ? <div className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage"><p>{emailResult}</p>{emailJob ? <><div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10"><div className="h-full bg-sage transition-all" style={{ width: `${emailJob.total ? Math.round((emailJob.processed/emailJob.total)*100) : 0}%` }} /></div><p className="mt-2 text-xs">{emailJob.processed} / {emailJob.total} processed · {emailJob.sent} sent · {emailJob.failed} failed</p></> : null}</div> : null}
           {job ? (
             <div className="mt-5">
               <div className="h-3 overflow-hidden rounded-full bg-ink/10">

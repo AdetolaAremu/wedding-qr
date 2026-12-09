@@ -160,3 +160,36 @@ CREATE TABLE IF NOT EXISTS invitation_emails (
 );
 CREATE INDEX IF NOT EXISTS invitation_emails_event_index ON invitation_emails(event_id);
 CREATE INDEX IF NOT EXISTS invitation_emails_invitee_index ON invitation_emails(invitee_id);
+
+CREATE TABLE IF NOT EXISTS invitation_email_jobs (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  created_by BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  subject VARCHAR(255),
+  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  total INTEGER NOT NULL DEFAULT 0,
+  processed INTEGER NOT NULL DEFAULT 0,
+  sent INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  started_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS invitation_email_jobs_event_index ON invitation_email_jobs(event_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS invitation_email_job_items (
+  id BIGSERIAL PRIMARY KEY,
+  job_id BIGINT NOT NULL REFERENCES invitation_email_jobs(id) ON DELETE CASCADE,
+  invitee_id BIGINT NOT NULL REFERENCES invitees(id) ON DELETE CASCADE,
+  status VARCHAR(24) NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT,
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(job_id, invitee_id)
+);
+CREATE INDEX IF NOT EXISTS invitation_email_job_items_pending_index ON invitation_email_job_items(job_id, status, id);

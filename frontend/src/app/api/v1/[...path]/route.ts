@@ -374,7 +374,13 @@ async function handle(request: NextRequest, context: Context) {
 
   if (path[2] === "imports") return handleImports(request,path,eventId);
   if (path[2] === "generations") return handleGenerations(request,path,eventId);
-  if (path[2] === "invitations" && path[3] === "email" && method === "POST") return sendInvitationEmails(request,eventId);
+  if (path[2] === "invitations" && path[3] === "email-jobs") {
+    if (method === "POST" && !path[4]) return createInvitationEmailJob(request,eventId,user);
+    if (method === "GET" && !path[4]) return getLatestInvitationEmailJob(eventId);
+    const jobId=integer(path[4]);
+    if (method === "GET" && jobId) return getInvitationEmailJob(eventId,jobId);
+    if (method === "POST" && jobId && path[5] === "process") return processInvitationEmailJob(eventId,jobId);
+  }
   if (path[2] === "card-template" && method === "POST") {
     const form=await request.formData();
     const settings={qr_x:Number(form.get("qr_x")??1225),qr_y:Number(form.get("qr_y")??1920),qr_size:Number(form.get("qr_size")??280)};
@@ -438,6 +444,62 @@ async function handleGenerations(request:NextRequest,path:string[],eventId:numbe
   return json({id:job.id,status:job.status,total:Number(job.total),completed:Number(job.completed),failed:Number(job.failed),download_ready:job.status==="completed",failure_details:job.failure_details});
 }
 
+function emailJobResource(job:DataRow){
+  const processed=Number(job.processed);const total=Number(job.total);const sent=Number(job.sent);const failed=Number(job.failed);const skipped=Number(job.skipped);
+  return {id:Number(job.id),status:job.status,total,processed,sent,failed,skipped,message:job.status==="completed"?`${sent} invitation emails sent successfully.`:job.status==="partially_completed"?`${sent} sent; ${failed} failed.`:job.status==="failed"?`Email job failed for ${failed} guests.`:`${processed} of ${total} processed.`};
+}
+
+async function createInvitationEmailJob(request:NextRequest,eventId:number,user:SessionUser){
+  if(!process.env.GMAIL_USER||!process.env.GMAIL_PASSWORD)return message("Email delivery is not configured. Add GMAIL_USER and GMAIL_PASSWORD in Vercel.",503);
+  const input=await body(request);const requested=Array.isArray(input.invitee_ids)?input.invitee_ids.map(Number).filter(Number.isInteger):[];const ids=Array.from(new Set(requested));
+  if(!ids.length)return message("Select at least one guest.",422);
+  const placeholders=ids.map(()=>"?").join(",");
+  const guests=await rows<DataRow>(`SELECT id,email FROM invitees WHERE event_id=? AND status='active' AND id IN (${placeholders})`,[eventId,...ids]);
+  if(guests.length!==ids.length)return message("One or more selected guests are not active members of this event.",422);
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;const eligible=guests.filter((guest)=>validEmail.test(String(guest.email??"")));const skipped=guests.length-eligible.length;
+  if(!eligible.length)return message("None of the selected guests has a valid email address.",422);
+  const subject=String(input.subject??"").trim()||null;
+  const created=await execute("INSERT INTO invitation_email_jobs (event_id,created_by,subject,status,total,skipped) VALUES (?,?,?,'pending',?,?)",[eventId,user.id,subject,eligible.length,skipped]);
+  const values:unknown[]=[];const itemRows=eligible.map((guest)=>{values.push(created.insertId,guest.id);return "(?,?)";});
+  await execute(`INSERT INTO invitation_email_job_items (job_id,invitee_id) VALUES ${itemRows.join(",")}`,values);
+  const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=?",[created.insertId]);return json(emailJobResource(job!));
+}
+
+async function getInvitationEmailJob(eventId:number,jobId:number){
+  const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=? AND event_id=?",[jobId,eventId]);return job?json(emailJobResource(job)):message("Email job not found.",404);
+}
+
+async function getLatestInvitationEmailJob(eventId:number){
+  const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE event_id=? ORDER BY created_at DESC LIMIT 1",[eventId]);return json(job?emailJobResource(job):null);
+}
+
+async function processInvitationEmailJob(eventId:number,jobId:number){
+  const gmailUser=process.env.GMAIL_USER;const gmailPassword=process.env.GMAIL_PASSWORD;if(!gmailUser||!gmailPassword)return message("Email delivery is not configured.",503);
+  const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=? AND event_id=?",[jobId,eventId]);if(!job)return message("Email job not found.",404);
+  if(["completed","partially_completed","failed"].includes(String(job.status)))return json(emailJobResource(job));
+  const claimed=await transaction(async(client)=>{
+    const result=await client.query<DataRow>(`UPDATE invitation_email_job_items SET status='processing',attempts=attempts+1,updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT id FROM invitation_email_job_items WHERE job_id=$1 AND status='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 10) RETURNING *`,[jobId]);
+    await client.query("UPDATE invitation_email_jobs SET status='processing',started_at=COALESCE(started_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=$1",[jobId]);return result.rows;
+  });
+  if(claimed.length){
+    const inviteeIds=claimed.map((item)=>Number(item.invitee_id));const placeholders=inviteeIds.map(()=>"?").join(",");
+    const guests=await rows<DataRow>(`SELECT g.id,g.full_name,g.email,g.table_number,g.additional_guests,e.name event_name,e.couple_names,e.starts_at,e.venue,i.id invitation_id,i.reference,i.token FROM invitees g JOIN events e ON e.id=g.event_id LEFT JOIN invitations i ON i.invitee_id=g.id WHERE g.event_id=? AND g.id IN (${placeholders})`,[eventId,...inviteeIds]);
+    const transporter=(await import("nodemailer")).default.createTransport({service:"gmail",pool:true,maxConnections:3,maxMessages:20,auth:{user:gmailUser,pass:gmailPassword}});
+    await Promise.all(claimed.map(async(item)=>{const guest=guests.find((entry)=>Number(entry.id)===Number(item.invitee_id));try{
+      if(!guest)throw new Error("Guest no longer exists.");if(!guest.invitation_id){const invitation=await makeInvitation(eventId,Number(guest.id));Object.assign(guest,{invitation_id:invitation.id,reference:invitation.reference,token:invitation.token});}
+      const admits=1+Number(guest.additional_guests??0);const eventDate=new Date(String(guest.starts_at)).toLocaleString("en-NG",{dateStyle:"full",timeStyle:"short",timeZone:"Africa/Lagos"});const invitationCard=await renderInvitationAttachment(guest);const subject=String(job.subject??"").trim()||`Your invitation to ${guest.event_name}`;
+      const info=await transporter.sendMail({from:{name:"SayChis27",address:gmailUser},to:String(guest.email),subject,html:invitationEmailBody(guest,eventDate,admits),text:`Dear ${guest.full_name}, ${guest.couple_names} joyfully invite you to celebrate their wedding. Please see your personalised invitation attached and present its QR code at the entrance.`,attachments:[{filename:`SayChis27-${guest.reference}.jpg`,content:invitationCard,contentType:"image/jpeg"}]});
+      await execute("INSERT INTO invitation_emails (event_id,invitee_id,invitation_id,recipient,provider_id,status) VALUES (?,?,?,?,?,'sent')",[eventId,guest.id,guest.invitation_id,guest.email,info.messageId]);await execute("UPDATE invitation_email_job_items SET status='sent',sent_at=CURRENT_TIMESTAMP,error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?",[item.id]);
+    }catch(error){const detail=error instanceof Error?error.message:"Email delivery failed.";await execute("UPDATE invitation_email_job_items SET status='failed',error_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",[detail,item.id]);if(guest?.invitation_id)try{await execute("INSERT INTO invitation_emails (event_id,invitee_id,invitation_id,recipient,status,error_message) VALUES (?,?,?,?,'failed',?)",[eventId,guest.id,guest.invitation_id,guest.email,detail]);}catch{}}}));transporter.close();
+  }
+  const totals=await row<DataRow>(`SELECT COUNT(*) FILTER (WHERE status IN ('sent','failed')) processed,COUNT(*) FILTER (WHERE status='sent') sent,COUNT(*) FILTER (WHERE status='failed') failed,COUNT(*) FILTER (WHERE status IN ('pending','processing')) remaining FROM invitation_email_job_items WHERE job_id=?`,[jobId]);
+  const remaining=Number(totals?.remaining??0);const sent=Number(totals?.sent??0);const failed=Number(totals?.failed??0);const status=remaining?"processing":failed===0?"completed":sent===0?"failed":"partially_completed";
+  await execute("UPDATE invitation_email_jobs SET status=?,processed=?,sent=?,failed=?,completed_at=CASE WHEN ?=0 THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?",[status,Number(totals?.processed??0),sent,failed,remaining,jobId]);
+  const updated=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=?",[jobId]);return json(emailJobResource(updated!));
+}
+
+// Retained temporarily for backwards compatibility with in-flight deployments.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function sendInvitationEmails(request:NextRequest,eventId:number){
   const gmailUser=process.env.GMAIL_USER;const gmailPassword=process.env.GMAIL_PASSWORD;
   if(!gmailUser||!gmailPassword)return message("Email delivery is not configured. Add GMAIL_USER and GMAIL_PASSWORD in Vercel.",503);
