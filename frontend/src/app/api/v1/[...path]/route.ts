@@ -450,6 +450,7 @@ function emailJobResource(job:DataRow){
 }
 
 async function createInvitationEmailJob(request:NextRequest,eventId:number,user:SessionUser){
+  if(process.env.INVITATION_EMAIL_ENABLED!=="true")return message("Invitation email delivery is temporarily disabled.",503);
   if(!process.env.GMAIL_USER||!process.env.GMAIL_PASSWORD)return message("Email delivery is not configured. Add GMAIL_USER and GMAIL_PASSWORD in Vercel.",503);
   const input=await body(request);const requested=Array.isArray(input.invitee_ids)?input.invitee_ids.map(Number).filter(Number.isInteger):[];const ids=Array.from(new Set(requested));
   if(!ids.length)return message("Select at least one guest.",422);
@@ -474,6 +475,7 @@ async function getLatestInvitationEmailJob(eventId:number){
 }
 
 async function processInvitationEmailJob(eventId:number,jobId:number){
+  if(process.env.INVITATION_EMAIL_ENABLED!=="true")return message("Invitation email delivery is temporarily disabled.",503);
   const gmailUser=process.env.GMAIL_USER;const gmailPassword=process.env.GMAIL_PASSWORD;if(!gmailUser||!gmailPassword)return message("Email delivery is not configured.",503);
   const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=? AND event_id=?",[jobId,eventId]);if(!job)return message("Email job not found.",404);
   if(["completed","partially_completed","failed"].includes(String(job.status)))return json(emailJobResource(job));

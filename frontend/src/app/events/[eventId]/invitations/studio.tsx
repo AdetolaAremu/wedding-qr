@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { InvitationCandidate } from "@/types/invitees";
 
 const apiUrl = "";
+const invitationEmailEnabled = process.env.NEXT_PUBLIC_INVITATION_EMAIL_ENABLED === "true";
 const validEmail = (value: string | null) => Boolean(value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
 
 export function InvitationStudio({ eventId, candidates }: { eventId: number; candidates: InvitationCandidate[] }) {
@@ -78,12 +79,14 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   }, [eventId, job]);
 
   useEffect(() => {
+    if (!invitationEmailEnabled) return;
     void getLatestInvitationEmailJob(eventId).then((latest) => {
       if (latest) { setEmailJob(latest); setEmailResult(latest.message); }
     }).catch(() => { /* a previous email job is optional */ });
   }, [eventId]);
 
   useEffect(() => {
+    if (!invitationEmailEnabled) return;
     if (!emailJob || !["pending", "processing"].includes(emailJob.status)) return;
     const timer = window.setTimeout(async () => {
       try {
@@ -222,7 +225,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setCategory(event.target.value)} value={category}><option value="all">All families/categories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select>
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setRsvpStatus(event.target.value)} value={rsvpStatus}><option value="all">All RSVP statuses</option>{rsvpStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select>
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setInvitationStatus(event.target.value)} value={invitationStatus}><option value="all">All invitation statuses</option><option value="new">Not issued yet</option><option value="issued">Already issued</option></select>
-            <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setEmailStatus(event.target.value)} value={emailStatus}><option value="all">All email statuses</option><option value="has_email">Has email address</option><option value="missing_email">Missing email address</option><option value="not_sent">Email not sent</option><option value="sent">Email sent</option></select>
+            {invitationEmailEnabled ? <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setEmailStatus(event.target.value)} value={emailStatus}><option value="all">All email statuses</option><option value="has_email">Has email address</option><option value="missing_email">Missing email address</option><option value="not_sent">Email not sent</option><option value="sent">Email sent</option></select> : null}
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
             <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("only")} type="button">Only matching ({visibleCandidates.length})</button>
@@ -233,7 +236,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             {visibleCandidates.map((guest) => <label className="flex cursor-pointer items-start gap-3 border-b border-ink/10 px-3 py-3 last:border-0 hover:bg-ivory/60" key={guest.id}><input checked={selectedIds.has(guest.id)} className="mt-1 size-4 accent-wine" onChange={(event) => setCandidateSelected(guest.id, event.target.checked)} type="checkbox" /><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{guest.full_name}</strong><span className="block truncate text-xs text-ink/45">{[guest.category, guest.rsvp_status, guest.table_number ? `Table ${guest.table_number}` : null].filter(Boolean).join(" · ") || "No classification"}</span></span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${guest.invitation_id ? "bg-sage/10 text-sage" : "bg-gold/15 text-gold"}`}>{guest.invitation_id ? "Issued" : "New"}</span></label>)}
             {!visibleCandidates.length ? <p className="p-6 text-center text-sm text-ink/45">No guests match these filters.</p> : null}
           </div>
-          <p className="mt-3 text-sm font-semibold text-ink">{selectedCandidates.length} of {candidates.length} guests selected · {selectedWithEmail.length} have email</p>
+          <p className="mt-3 text-sm font-semibold text-ink">{selectedCandidates.length} of {candidates.length} guests selected{invitationEmailEnabled ? ` · ${selectedWithEmail.length} have email` : ""}</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2"><button
             className="w-full rounded-xl bg-wine px-4 py-3 font-semibold text-white disabled:opacity-50"
             disabled={
@@ -243,8 +246,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             type="button"
           >
             Generate {selectedCandidates.length} selected invitation{selectedCandidates.length === 1 ? "" : "s"}
-          </button><button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0 || Boolean(emailJob && ["pending","processing"].includes(emailJob.status))} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button></div>
-          {emailResult ? <div className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage"><p>{emailResult}</p>{emailJob ? <><div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10"><div className="h-full bg-sage transition-all" style={{ width: `${emailJob.total ? Math.round((emailJob.processed/emailJob.total)*100) : 0}%` }} /></div><p className="mt-2 text-xs">{emailJob.processed} / {emailJob.total} processed · {emailJob.sent} sent · {emailJob.failed} failed</p></> : null}</div> : null}
+          </button>{invitationEmailEnabled ? <button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0 || Boolean(emailJob && ["pending","processing"].includes(emailJob.status))} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button> : null}</div>
+          {invitationEmailEnabled && emailResult ? <div className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage"><p>{emailResult}</p>{emailJob ? <><div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10"><div className="h-full bg-sage transition-all" style={{ width: `${emailJob.total ? Math.round((emailJob.processed/emailJob.total)*100) : 0}%` }} /></div><p className="mt-2 text-xs">{emailJob.processed} / {emailJob.total} processed · {emailJob.sent} sent · {emailJob.failed} failed</p></> : null}</div> : null}
           {job ? (
             <div className="mt-5">
               <div className="h-3 overflow-hidden rounded-full bg-ink/10">
@@ -282,7 +285,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
         title={`Generate ${selectedCandidates.length} invitations?`}
         tone="primary"
       />
-      <ConfirmDialog busy={busy} confirmLabel={`Send ${selectedWithEmail.length} emails`} description={`${selectedWithEmail.length} selected guests with valid email addresses will receive their personalized invitation. ${selectedCandidates.length-selectedWithEmail.length} selected guests without email will be skipped.`} onCancel={() => setConfirmEmail(false)} onConfirm={() => void emailInvitations()} open={confirmEmail} title="Send invitation emails?" tone="primary" />
+      {invitationEmailEnabled ? <ConfirmDialog busy={busy} confirmLabel={`Send ${selectedWithEmail.length} emails`} description={`${selectedWithEmail.length} selected guests with valid email addresses will receive their personalized invitation. ${selectedCandidates.length-selectedWithEmail.length} selected guests without email will be skipped.`} onCancel={() => setConfirmEmail(false)} onConfirm={() => void emailInvitations()} open={confirmEmail} title="Send invitation emails?" tone="primary" /> : null}
       <ConfirmDialog
         busy={busy}
         confirmLabel="Save invitation design"
