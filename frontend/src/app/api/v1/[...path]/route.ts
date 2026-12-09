@@ -470,10 +470,10 @@ async function sendInvitationEmails(request:NextRequest,eventId:number){
 }
 
 async function renderInvitationAttachment(guest:DataRow){
-  const qr=await QRCode.toBuffer(String(guest.token),{type:"png",width:280,margin:2,errorCorrectionLevel:"H"});
-  const name=escapeHtml(String(guest.full_name));const table=guest.table_number?` · Table ${escapeHtml(String(guest.table_number))}`:"";const reference=escapeHtml(String(guest.reference));
-  const overlay=Buffer.from(`<svg width="1792" height="2400" xmlns="http://www.w3.org/2000/svg"><style>.guest{font:700 30px Arial,sans-serif;fill:#27112b}.ref{font:600 16px Arial,sans-serif;fill:#27112b}</style><text x="850" y="2012" text-anchor="middle" class="guest">${name}${table}</text><text x="1365" y="2228" text-anchor="middle" class="ref">${reference}</text></svg>`);
-  return sharp("public/invitation-template-enhanced.png").resize(1792,2400).composite([{input:overlay,left:0,top:0},{input:qr,left:1225,top:1920}]).png({quality:92}).toBuffer();
+  const qr=await QRCode.toBuffer(String(guest.token),{type:"png",width:250,margin:2,errorCorrectionLevel:"H"});
+  const name=escapeHtml(String(guest.full_name));const table=escapeHtml(String(guest.table_number??"To be assigned"));const admits=1+Number(guest.additional_guests??0);
+  const overlay=Buffer.from(`<svg width="1792" height="2400" xmlns="http://www.w3.org/2000/svg"><rect x="670" y="1878" width="535" height="222" rx="4" fill="#f8ebe7"/><rect x="1285" y="1895" width="290" height="290" fill="#ffffff"/><style>.title{font:400 28px Arial,sans-serif;fill:#27112b}.guest{font:700 40px Arial,sans-serif;fill:#27112b}.details{font:700 27px Arial,sans-serif;fill:#27112b}</style><text x="938" y="1922" text-anchor="middle" class="title">ACCESS CARD</text><text x="938" y="1980" text-anchor="middle" class="guest">${name}</text><text x="938" y="2035" text-anchor="middle" class="details">Table No: ${table}  •  Admits ${admits}</text></svg>`);
+  return sharp("public/invitation-template-enhanced.png").resize(1792,2400).composite([{input:overlay,left:0,top:0},{input:qr,left:1305,top:1915}]).png({quality:92}).toBuffer();
 }
 
 function invitationEmailBody(guest:DataRow,eventDate:string,admits:number){
