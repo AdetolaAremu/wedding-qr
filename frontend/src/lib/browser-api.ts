@@ -399,7 +399,7 @@ export type GenerationJob = {
 export async function startCardGeneration(eventId: number, inviteeIds?: number[]): Promise<GenerationJob> {
   const response = await authenticatedRequest(`/api/v1/events/${eventId}/generations`, {
     method: "POST",
-    body: JSON.stringify(inviteeIds?.length ? { invitee_ids: inviteeIds } : {}),
+    body: JSON.stringify(inviteeIds ? { invitee_ids: inviteeIds } : {}),
   });
   if (!response.ok) throw await parseError(response);
   return ((await response.json()) as { data: GenerationJob }).data;

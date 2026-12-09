@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import {
   ApiError,
@@ -11,10 +11,11 @@ import {
 } from "@/lib/browser-api";
 import type { GenerationJob } from "@/lib/browser-api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import type { InvitationCandidate } from "@/types/invitees";
 
 const apiUrl = "";
 
-export function InvitationStudio({ eventId }: { eventId: number }) {
+export function InvitationStudio({ eventId, candidates }: { eventId: number; candidates: InvitationCandidate[] }) {
   const [job, setJob] = useState<GenerationJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,6 +23,26 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
   const [confirmGeneration, setConfirmGeneration] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<FormData | null>(null);
   const [layout, setLayout] = useState({ qr_x: 1225, qr_y: 1920, qr_size: 280 });
+  const [selectedIds, setSelectedIds] = useState(() => new Set(candidates.map((guest) => guest.id)));
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  const [rsvpStatus, setRsvpStatus] = useState("all");
+  const [invitationStatus, setInvitationStatus] = useState("all");
+
+  const categories = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.category).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
+  const rsvpStatuses = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.rsvp_status).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
+  const visibleCandidates = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return candidates.filter((guest) => {
+      if (category !== "all" && guest.category !== category) return false;
+      if (rsvpStatus !== "all" && guest.rsvp_status !== rsvpStatus) return false;
+      if (invitationStatus === "new" && guest.invitation_id) return false;
+      if (invitationStatus === "issued" && !guest.invitation_id) return false;
+      if (!query) return true;
+      return [guest.full_name, guest.phone, guest.guest_number, guest.table_number, guest.table_name]
+        .some((value) => value?.toLowerCase().includes(query));
+    });
+  }, [candidates, category, invitationStatus, rsvpStatus, search]);
 
   useEffect(() => {
     void QRCode.toDataURL("wedding-qr-layout-preview", {
@@ -70,7 +91,7 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
     setBusy(true);
     setError(null);
     try {
-      setJob(await startCardGeneration(eventId));
+      setJob(await startCardGeneration(eventId, Array.from(selectedIds)));
       setConfirmGeneration(false);
     } catch (caught) {
       setError(
@@ -87,6 +108,17 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
     ? Math.round(((job.completed + job.failed) / job.total) * 100)
     : 0;
   const previewQrSize = layout.qr_size;
+  const selectedCandidates = candidates.filter((guest) => selectedIds.has(guest.id));
+  function setCandidateSelected(id: number, selected: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (selected) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
+  function selectVisible(mode: "add" | "only") {
+    setSelectedIds((current) => new Set(mode === "only" ? visibleCandidates.map((guest) => guest.id) : [...current, ...visibleCandidates.map((guest) => guest.id)]));
+  }
   return (
     <div className="grid gap-8 lg:grid-cols-[0.8fr_1fr] lg:items-start">
       <div className="flex flex-col gap-6">
@@ -136,18 +168,33 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
         <section className="rounded-2xl border border-ink/10 bg-white/70 p-6">
           <h2 className="font-serif text-2xl">Personalize invitations</h2>
           <p className="mt-2 text-sm text-ink/50">
-            Adds a secure unique QR code to the wedding invitation for every
-            active guest.
+            Filter by family or RSVP status, then include or exclude individual guests.
           </p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <input className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setSearch(event.target.value)} placeholder="Search name, phone, table…" value={search} />
+            <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setCategory(event.target.value)} value={category}><option value="all">All families/categories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+            <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setRsvpStatus(event.target.value)} value={rsvpStatus}><option value="all">All RSVP statuses</option>{rsvpStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+            <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setInvitationStatus(event.target.value)} value={invitationStatus}><option value="all">All invitation statuses</option><option value="new">Not issued yet</option><option value="issued">Already issued</option></select>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("only")} type="button">Only matching ({visibleCandidates.length})</button>
+            <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("add")} type="button">Add matching</button>
+            <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => setSelectedIds(new Set())} type="button">Clear selection</button>
+          </div>
+          <div className="mt-4 max-h-72 overflow-y-auto rounded-xl border border-ink/10 bg-white">
+            {visibleCandidates.map((guest) => <label className="flex cursor-pointer items-start gap-3 border-b border-ink/10 px-3 py-3 last:border-0 hover:bg-ivory/60" key={guest.id}><input checked={selectedIds.has(guest.id)} className="mt-1 size-4 accent-wine" onChange={(event) => setCandidateSelected(guest.id, event.target.checked)} type="checkbox" /><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{guest.full_name}</strong><span className="block truncate text-xs text-ink/45">{[guest.category, guest.rsvp_status, guest.table_number ? `Table ${guest.table_number}` : null].filter(Boolean).join(" · ") || "No classification"}</span></span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${guest.invitation_id ? "bg-sage/10 text-sage" : "bg-gold/15 text-gold"}`}>{guest.invitation_id ? "Issued" : "New"}</span></label>)}
+            {!visibleCandidates.length ? <p className="p-6 text-center text-sm text-ink/45">No guests match these filters.</p> : null}
+          </div>
+          <p className="mt-3 text-sm font-semibold text-ink">{selectedCandidates.length} of {candidates.length} guests selected</p>
           <button
             className="mt-5 w-full rounded-xl bg-wine px-4 py-3 font-semibold text-white disabled:opacity-50"
             disabled={
-              busy || job?.status === "processing" || job?.status === "pending"
+              busy || selectedCandidates.length === 0 || job?.status === "processing" || job?.status === "pending"
             }
             onClick={() => setConfirmGeneration(true)}
             type="button"
           >
-            Generate all QR invitations
+            Generate {selectedCandidates.length} selected invitation{selectedCandidates.length === 1 ? "" : "s"}
           </button>
           {job ? (
             <div className="mt-5">
@@ -179,11 +226,11 @@ export function InvitationStudio({ eventId }: { eventId: number }) {
       <ConfirmDialog
         busy={busy}
         confirmLabel="Generate invitations"
-        description="A personalized invitation and unique QR code will be generated for every active guest. This may take some time and will run in the background."
+        description={`${selectedCandidates.length} selected guests will be included. Unselected guests will not be generated.`}
         onCancel={() => setConfirmGeneration(false)}
         onConfirm={() => void generate()}
         open={confirmGeneration}
-        title="Generate all invitations?"
+        title={`Generate ${selectedCandidates.length} invitations?`}
         tone="primary"
       />
       <ConfirmDialog

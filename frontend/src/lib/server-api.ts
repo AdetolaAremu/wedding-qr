@@ -6,7 +6,7 @@ import { currentUser } from "@/lib/session";
 import { row, rows } from "@/lib/db";
 import type { EventRecord } from "@/types/events";
 import type { OfficerAssignment } from "@/types/officers";
-import type { Invitee, InviteePagination } from "@/types/invitees";
+import type { InvitationCandidate, Invitee, InviteePagination } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
 
 type DataRow = QueryResultRow & Record<string, unknown>;
@@ -144,6 +144,23 @@ export async function getImportJob(eventId: string, importId: string): Promise<I
   } catch (error) {
     unstable_rethrow(error);
     console.error("Unable to load import job from PostgreSQL.", error);
+    return null;
+  }
+}
+
+export async function getInvitationCandidates(eventId: string): Promise<InvitationCandidate[] | null> {
+  try {
+    const id = Number(eventId);
+    if (!await canAccessEvent(id)) return null;
+    const items = await rows<DataRow>(`SELECT g.id,g.guest_number,g.full_name,g.phone,g.category,g.rsvp_status,
+      g.table_number,g.table_name,i.id AS invitation_id
+      FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id
+      WHERE g.event_id=? AND g.status='active'
+      ORDER BY g.category NULLS LAST,g.full_name`, [id]);
+    return items as unknown as InvitationCandidate[];
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load invitation candidates from PostgreSQL.", error);
     return null;
   }
 }

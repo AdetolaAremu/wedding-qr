@@ -44,3 +44,15 @@ export type InviteeInput = {
   table_number: string;
   additional_guests: number;
 };
+
+export type InvitationCandidate = {
+  id: number;
+  guest_number: string | null;
+  full_name: string;
+  phone: string | null;
+  category: string | null;
+  rsvp_status: string | null;
+  table_number: string | null;
+  table_name: string | null;
+  invitation_id: number | null;
+};
