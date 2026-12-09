@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "db:migrate": "node --env-file=.env scripts/migrate.mjs",
+    "db:import-guests": "node --env-file=.env scripts/import-guests.mjs",
     "db:seed-admin": "node --env-file=.env scripts/seed-admin.mjs"
   },
   "dependencies": {

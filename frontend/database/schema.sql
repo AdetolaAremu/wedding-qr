@@ -40,17 +40,20 @@ CREATE INDEX IF NOT EXISTS event_users_user_index ON event_users(user_id);
 CREATE TABLE IF NOT EXISTS invitees (
   id BIGSERIAL PRIMARY KEY,
   event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  guest_number VARCHAR(64),
   full_name VARCHAR(255) NOT NULL,
   submitted_at TIMESTAMPTZ,
   email VARCHAR(255),
   phone VARCHAR(64),
   attending BOOLEAN,
+  rsvp_status VARCHAR(64),
   additional_guests INTEGER NOT NULL DEFAULT 0 CHECK (additional_guests >= 0),
   comments TEXT,
   invited_by VARCHAR(255),
   whose_guest VARCHAR(255),
   category VARCHAR(255),
   table_number VARCHAR(64),
+  table_name VARCHAR(255),
   status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
   cancelled_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -58,6 +61,13 @@ CREATE TABLE IF NOT EXISTS invitees (
 );
 CREATE INDEX IF NOT EXISTS invitees_event_index ON invitees(event_id);
 CREATE INDEX IF NOT EXISTS invitees_phone_index ON invitees(phone);
+
+-- Upgrade databases created by earlier app versions.
+ALTER TABLE invitees ADD COLUMN IF NOT EXISTS guest_number VARCHAR(64);
+ALTER TABLE invitees ADD COLUMN IF NOT EXISTS rsvp_status VARCHAR(64);
+ALTER TABLE invitees ADD COLUMN IF NOT EXISTS table_name VARCHAR(255);
+CREATE UNIQUE INDEX IF NOT EXISTS invitees_event_guest_number_category_unique
+  ON invitees(event_id, guest_number, category) WHERE guest_number IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS invitations (
   id BIGSERIAL PRIMARY KEY,

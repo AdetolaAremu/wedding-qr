@@ -3,11 +3,13 @@ export type InviteeStatus = "active" | "cancelled";
 export type Invitee = {
   id: number;
   event_id: number;
+  guest_number: string | null;
   full_name: string;
   submitted_at: string | null;
   email: string | null;
   phone: string | null;
   attending: boolean | null;
+  rsvp_status: string | null;
   additional_guests: number;
   admission_allowance: number;
   comments: string | null;
@@ -15,6 +17,7 @@ export type Invitee = {
   whose_guest: string | null;
   category: string | null;
   table_number: string | null;
+  table_name: string | null;
   status: InviteeStatus;
   cancelled_at: string | null;
   invitation: {

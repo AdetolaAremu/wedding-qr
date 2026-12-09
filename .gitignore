@@ -47,3 +47,6 @@ frontend/npm-debug.log*
 frontend/yarn-debug.log*
 frontend/yarn-error.log*
 frontend/.pnpm-debug.log*
+.vercel
+.env*
+Brides Family Guestlist.xlsx
