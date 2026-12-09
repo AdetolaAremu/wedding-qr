@@ -420,6 +420,16 @@ export async function startCardGeneration(eventId: number, inviteeIds?: number[]
   return ((await response.json()) as { data: GenerationJob }).data;
 }
 
+export type InvitationEmailResult = { sent: number; skipped: number; failed: number; message: string };
+
+export async function sendInvitationEmails(eventId: number, inviteeIds: number[], subject?: string): Promise<InvitationEmailResult> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/email`, {
+    method: "POST", body: JSON.stringify({ invitee_ids: inviteeIds, subject }),
+  });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: InvitationEmailResult }).data;
+}
+
 export async function getGeneration(eventId: number, generationId: number): Promise<GenerationJob> {
   const response = await authenticatedRequest(`/api/v1/events/${eventId}/generations/${generationId}`, { method: "GET" });
   if (!response.ok) throw await parseError(response);

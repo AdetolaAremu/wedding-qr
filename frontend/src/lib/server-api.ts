@@ -153,9 +153,10 @@ export async function getInvitationCandidates(eventId: string): Promise<Invitati
   try {
     const id = Number(eventId);
     if (!await canAccessEvent(id)) return null;
-    const items = await rows<DataRow>(`SELECT g.id,g.guest_number,g.full_name,g.phone,g.category,g.rsvp_status,
-      g.table_number,g.table_name,i.id AS invitation_id
+    const items = await rows<DataRow>(`SELECT g.id,g.guest_number,g.full_name,g.email,g.phone,g.category,g.rsvp_status,
+      g.table_number,g.table_name,i.id AS invitation_id,mail.email_sent_at
       FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id
+      LEFT JOIN LATERAL (SELECT MAX(sent_at) AS email_sent_at FROM invitation_emails WHERE invitee_id=g.id AND status='sent') mail ON TRUE
       WHERE g.event_id=? AND g.status='active'
       ORDER BY g.category NULLS LAST,g.full_name`, [id]);
     return items as unknown as InvitationCandidate[];

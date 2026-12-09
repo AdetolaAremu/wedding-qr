@@ -25,6 +25,8 @@ The UI and API are both served from `http://localhost:3000`.
 
 Connect a Vercel Postgres database and configure `AUTH_SECRET`. The app accepts Vercel's `POSTGRES_URL` variables or a standard `DATABASE_URL`.
 
+To send invitation emails, configure `GMAIL_USER` and `GMAIL_PASSWORD`. `GMAIL_PASSWORD` must be a Google App Password (2-Step Verification must be enabled), not the account's normal password. Messages are sent as `SayChis27 <GMAIL_USER>`.
+
 Pull the production environment locally, initialize the database, and create the first administrator:
 
 ```bash

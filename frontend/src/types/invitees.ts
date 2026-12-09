@@ -49,10 +49,12 @@ export type InvitationCandidate = {
   id: number;
   guest_number: string | null;
   full_name: string;
+  email: string | null;
   phone: string | null;
   category: string | null;
   rsvp_status: string | null;
   table_number: string | null;
   table_name: string | null;
   invitation_id: number | null;
+  email_sent_at: string | null;
 };

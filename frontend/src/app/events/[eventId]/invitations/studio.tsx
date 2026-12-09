@@ -7,6 +7,7 @@ import {
   ApiError,
   getGeneration,
   saveCardTemplate,
+  sendInvitationEmails,
   startCardGeneration,
 } from "@/lib/browser-api";
 import type { GenerationJob } from "@/lib/browser-api";
@@ -14,6 +15,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { InvitationCandidate } from "@/types/invitees";
 
 const apiUrl = "";
+const validEmail = (value: string | null) => Boolean(value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
 
 export function InvitationStudio({ eventId, candidates }: { eventId: number; candidates: InvitationCandidate[] }) {
   const [job, setJob] = useState<GenerationJob | null>(null);
@@ -21,6 +23,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   const [error, setError] = useState<string | null>(null);
   const [previewQr, setPreviewQr] = useState<string | null>(null);
   const [confirmGeneration, setConfirmGeneration] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState(false);
+  const [emailResult, setEmailResult] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<FormData | null>(null);
   const [layout, setLayout] = useState({ qr_x: 1225, qr_y: 1920, qr_size: 280 });
   const [selectedIds, setSelectedIds] = useState(() => new Set(candidates.map((guest) => guest.id)));
@@ -28,6 +32,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   const [category, setCategory] = useState("all");
   const [rsvpStatus, setRsvpStatus] = useState("all");
   const [invitationStatus, setInvitationStatus] = useState("all");
+  const [emailStatus, setEmailStatus] = useState("all");
+  const [emailedIds, setEmailedIds] = useState(() => new Set(candidates.filter((guest) => guest.email_sent_at).map((guest) => guest.id)));
 
   const categories = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.category).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
   const rsvpStatuses = useMemo(() => Array.from(new Set(candidates.map((guest) => guest.rsvp_status).filter((value): value is string => Boolean(value)))).sort(), [candidates]);
@@ -38,11 +44,15 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
       if (rsvpStatus !== "all" && guest.rsvp_status !== rsvpStatus) return false;
       if (invitationStatus === "new" && guest.invitation_id) return false;
       if (invitationStatus === "issued" && !guest.invitation_id) return false;
+      if (emailStatus === "has_email" && !validEmail(guest.email)) return false;
+      if (emailStatus === "missing_email" && validEmail(guest.email)) return false;
+      if (emailStatus === "sent" && !emailedIds.has(guest.id)) return false;
+      if (emailStatus === "not_sent" && emailedIds.has(guest.id)) return false;
       if (!query) return true;
       return [guest.full_name, guest.phone, guest.guest_number, guest.table_number, guest.table_name]
         .some((value) => value?.toLowerCase().includes(query));
     });
-  }, [candidates, category, invitationStatus, rsvpStatus, search]);
+  }, [candidates, category, emailStatus, emailedIds, invitationStatus, rsvpStatus, search]);
 
   useEffect(() => {
     void QRCode.toDataURL("wedding-qr-layout-preview", {
@@ -104,11 +114,24 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
     }
   }
 
+  async function emailInvitations() {
+    const eligibleIds = selectedCandidates.filter((guest) => validEmail(guest.email)).map((guest) => guest.id);
+    setBusy(true); setError(null); setEmailResult(null);
+    try {
+      const result = await sendInvitationEmails(eventId, eligibleIds);
+      setEmailResult(result.message);
+      if (result.failed === 0) setEmailedIds((current) => new Set([...current, ...eligibleIds]));
+      setConfirmEmail(false);
+    } catch (caught) { setError(caught instanceof ApiError ? caught.message : "Unable to send invitation emails."); }
+    finally { setBusy(false); }
+  }
+
   const progress = job?.total
     ? Math.round(((job.completed + job.failed) / job.total) * 100)
     : 0;
   const previewQrSize = layout.qr_size;
   const selectedCandidates = candidates.filter((guest) => selectedIds.has(guest.id));
+  const selectedWithEmail = selectedCandidates.filter((guest) => validEmail(guest.email));
   function setCandidateSelected(id: number, selected: boolean) {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -175,6 +198,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setCategory(event.target.value)} value={category}><option value="all">All families/categories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select>
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setRsvpStatus(event.target.value)} value={rsvpStatus}><option value="all">All RSVP statuses</option>{rsvpStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select>
             <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setInvitationStatus(event.target.value)} value={invitationStatus}><option value="all">All invitation statuses</option><option value="new">Not issued yet</option><option value="issued">Already issued</option></select>
+            <select className="rounded-xl border border-ink/15 bg-white px-3 py-2.5" onChange={(event) => setEmailStatus(event.target.value)} value={emailStatus}><option value="all">All email statuses</option><option value="has_email">Has email address</option><option value="missing_email">Missing email address</option><option value="not_sent">Email not sent</option><option value="sent">Email sent</option></select>
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
             <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("only")} type="button">Only matching ({visibleCandidates.length})</button>
@@ -185,9 +209,9 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             {visibleCandidates.map((guest) => <label className="flex cursor-pointer items-start gap-3 border-b border-ink/10 px-3 py-3 last:border-0 hover:bg-ivory/60" key={guest.id}><input checked={selectedIds.has(guest.id)} className="mt-1 size-4 accent-wine" onChange={(event) => setCandidateSelected(guest.id, event.target.checked)} type="checkbox" /><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{guest.full_name}</strong><span className="block truncate text-xs text-ink/45">{[guest.category, guest.rsvp_status, guest.table_number ? `Table ${guest.table_number}` : null].filter(Boolean).join(" · ") || "No classification"}</span></span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${guest.invitation_id ? "bg-sage/10 text-sage" : "bg-gold/15 text-gold"}`}>{guest.invitation_id ? "Issued" : "New"}</span></label>)}
             {!visibleCandidates.length ? <p className="p-6 text-center text-sm text-ink/45">No guests match these filters.</p> : null}
           </div>
-          <p className="mt-3 text-sm font-semibold text-ink">{selectedCandidates.length} of {candidates.length} guests selected</p>
-          <button
-            className="mt-5 w-full rounded-xl bg-wine px-4 py-3 font-semibold text-white disabled:opacity-50"
+          <p className="mt-3 text-sm font-semibold text-ink">{selectedCandidates.length} of {candidates.length} guests selected · {selectedWithEmail.length} have email</p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2"><button
+            className="w-full rounded-xl bg-wine px-4 py-3 font-semibold text-white disabled:opacity-50"
             disabled={
               busy || selectedCandidates.length === 0 || job?.status === "processing" || job?.status === "pending"
             }
@@ -195,7 +219,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             type="button"
           >
             Generate {selectedCandidates.length} selected invitation{selectedCandidates.length === 1 ? "" : "s"}
-          </button>
+          </button><button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button></div>
+          {emailResult ? <p className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage">{emailResult}</p> : null}
           {job ? (
             <div className="mt-5">
               <div className="h-3 overflow-hidden rounded-full bg-ink/10">
@@ -233,6 +258,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
         title={`Generate ${selectedCandidates.length} invitations?`}
         tone="primary"
       />
+      <ConfirmDialog busy={busy} confirmLabel={`Send ${selectedWithEmail.length} emails`} description={`${selectedWithEmail.length} selected guests with valid email addresses will receive their personalized invitation. ${selectedCandidates.length-selectedWithEmail.length} selected guests without email will be skipped.`} onCancel={() => setConfirmEmail(false)} onConfirm={() => void emailInvitations()} open={confirmEmail} title="Send invitation emails?" tone="primary" />
       <ConfirmDialog
         busy={busy}
         confirmLabel="Save invitation design"

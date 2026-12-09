@@ -146,3 +146,17 @@ CREATE TABLE IF NOT EXISTS generation_jobs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS invitation_emails (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  invitee_id BIGINT NOT NULL REFERENCES invitees(id) ON DELETE CASCADE,
+  invitation_id BIGINT NOT NULL REFERENCES invitations(id) ON DELETE CASCADE,
+  recipient VARCHAR(255) NOT NULL,
+  provider_id VARCHAR(255),
+  status VARCHAR(24) NOT NULL DEFAULT 'sent',
+  error_message TEXT,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS invitation_emails_event_index ON invitation_emails(event_id);
+CREATE INDEX IF NOT EXISTS invitation_emails_invitee_index ON invitation_emails(invitee_id);
