@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { io } from "next/cache";
 import type { QueryResultRow } from "pg";
 import { row } from "@/lib/db";
 
@@ -51,6 +52,7 @@ export type SessionUser = QueryResultRow & {
 };
 
 export async function currentUser(): Promise<SessionUser | null> {
+  await io();
   const token = (await cookies()).get(sessionCookie)?.value;
   const session = readToken(token);
   if (!session) return null;

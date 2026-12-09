@@ -7,8 +7,21 @@ types.setTypeParser(1700, Number);
 
 const globalDatabase = globalThis as typeof globalThis & { weddingDatabase?: Pool };
 
+function secureConnectionString(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (["prefer", "require", "verify-ca"].includes(url.searchParams.get("sslmode") ?? "")) {
+      url.searchParams.set("sslmode", "verify-full");
+    }
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 function createPool() {
-  const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? process.env.POSTGRES_URL_NON_POOLING;
+  const connectionString = secureConnectionString(process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? process.env.POSTGRES_URL_NON_POOLING);
   return new Pool({
     connectionString: connectionString ?? "postgresql://unconfigured:unconfigured@127.0.0.1:5432/unconfigured",
     max: 3,
