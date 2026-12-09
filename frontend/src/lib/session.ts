@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import type { RowDataPacket } from "mysql2";
+import type { QueryResultRow } from "pg";
 import { row } from "@/lib/db";
 
 export const sessionCookie = "wedding_session";
@@ -43,7 +43,7 @@ function readToken(token: string | undefined): SessionPayload | null {
   }
 }
 
-export type SessionUser = RowDataPacket & {
+export type SessionUser = QueryResultRow & {
   id: number;
   name: string;
   email: string;

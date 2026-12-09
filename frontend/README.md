@@ -4,12 +4,12 @@ This directory is the full-stack Next.js wedding guest-access application. The p
 
 ## Local setup
 
-1. Create a MySQL database.
+1. Create a PostgreSQL database (Vercel Postgres or a local PostgreSQL instance).
 2. Copy `.env.example` to `.env` and set `DATABASE_URL` and `AUTH_SECRET`.
 3. Apply the schema and create the first administrator:
 
 ```bash
-mysql -u your_user -p your_database < database/schema.sql
+npm run db:migrate
 npm run db:seed-admin -- "Admin Name" admin@example.com "secure password"
 ```
 
@@ -21,6 +21,16 @@ npm run dev
 
 The UI and API are both served from `http://localhost:3000`.
 
-## Hostinger deployment
+## Vercel deployment
 
-Deploy this `frontend` directory as a Node.js Next.js application. Configure the same three environment variables, apply `database/schema.sql` to the production MySQL database, and run `npm run build` followed by `npm run start`.
+Connect a Vercel Postgres database and configure `AUTH_SECRET`. The app accepts Vercel's `POSTGRES_URL` variables or a standard `DATABASE_URL`.
+
+Pull the production environment locally, initialize the database, and create the first administrator:
+
+```bash
+vercel env pull .env
+npm run db:migrate
+npm run db:seed-admin -- "Admin Name" admin@example.com "secure password"
+```
+
+Redeploy after the schema and administrator are ready.

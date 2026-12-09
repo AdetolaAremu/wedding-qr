@@ -1,17 +1,19 @@
 import "server-only";
 
-import mysql, { type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
 
-const globalDatabase = globalThis as typeof globalThis & { weddingDatabase?: mysql.Pool };
+types.setTypeParser(20, Number);
+types.setTypeParser(1700, Number);
+
+const globalDatabase = globalThis as typeof globalThis & { weddingDatabase?: Pool };
 
 function createPool() {
-  return mysql.createPool({
-    // Keep module evaluation build-safe; a missing URL still fails clearly when
-    // the first runtime query attempts to connect.
-    uri: process.env.DATABASE_URL ?? "mysql://unconfigured:unconfigured@127.0.0.1:3306/unconfigured",
-    connectionLimit: 10,
-    timezone: "Z",
-    decimalNumbers: true,
+  const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? process.env.POSTGRES_URL_NON_POOLING;
+  return new Pool({
+    connectionString: connectionString ?? "postgresql://unconfigured:unconfigured@127.0.0.1:5432/unconfigured",
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
   });
 }
 
@@ -19,31 +21,52 @@ export const db = globalDatabase.weddingDatabase ?? createPool();
 
 if (process.env.NODE_ENV !== "production") globalDatabase.weddingDatabase = db;
 
-export async function rows<T extends RowDataPacket>(sql: string, values: unknown[] = []): Promise<T[]> {
-  const [result] = await db.query<T[]>(sql, values);
-  return result;
+function postgresSql(sql: string): string {
+  let position = 0;
+  return sql.replace(/\?/g, () => `$${++position}`);
 }
 
-export async function row<T extends RowDataPacket>(sql: string, values: unknown[] = []): Promise<T | null> {
+export async function rows<T extends QueryResultRow>(sql: string, values: unknown[] = []): Promise<T[]> {
+  return (await db.query<T>(postgresSql(sql), values)).rows;
+}
+
+export async function row<T extends QueryResultRow>(sql: string, values: unknown[] = []): Promise<T | null> {
   return (await rows<T>(sql, values))[0] ?? null;
 }
 
-export async function execute(sql: string, values: unknown[] = []): Promise<ResultSetHeader> {
-  const [result] = await db.execute<ResultSetHeader>(sql, values as never[]);
-  return result;
+export type ExecuteResult = { insertId: number; rowCount: number };
+export type TransactionClient = PoolClient & {
+  execute: (sql: string, values?: unknown[]) => Promise<unknown>;
+};
+
+export async function execute(sql: string, values: unknown[] = []): Promise<ExecuteResult> {
+  const trimmed = sql.trim();
+  const query = /^INSERT\s/i.test(trimmed) && !/\bRETURNING\b/i.test(trimmed)
+    ? `${trimmed.replace(/;$/, "")} RETURNING id`
+    : trimmed;
+  const result = await db.query<{ id?: number }>(postgresSql(query), values);
+  return { insertId: Number(result.rows[0]?.id ?? 0), rowCount: result.rowCount ?? 0 };
 }
 
-export async function transaction<T>(callback: (connection: PoolConnection) => Promise<T>): Promise<T> {
-  const connection = await db.getConnection();
+export async function transaction<T>(callback: (client: TransactionClient) => Promise<T>): Promise<T> {
+  const client = await db.connect();
+  const adapter = new Proxy(client, {
+    get(target, property, receiver) {
+      if (property === "execute") {
+        return (sql: string, values: unknown[] = []) => target.query(postgresSql(sql), values);
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  }) as TransactionClient;
   try {
-    await connection.beginTransaction();
-    const result = await callback(connection);
-    await connection.commit();
+    await client.query("BEGIN");
+    const result = await callback(adapter);
+    await client.query("COMMIT");
     return result;
   } catch (error) {
-    await connection.rollback();
+    await client.query("ROLLBACK");
     throw error;
   } finally {
-    connection.release();
+    client.release();
   }
 }

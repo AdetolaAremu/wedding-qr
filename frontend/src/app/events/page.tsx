@@ -44,7 +44,7 @@ export default async function EventsPage() {
 
         {events === null ? (
           <div className="rounded-2xl border border-wine/15 bg-wine/5 p-6 text-wine">
-            The event service is unavailable. Check the local MySQL connection and try again.
+            The event service is unavailable. Check the PostgreSQL connection and try again.
           </div>
         ) : events.length > 0 ? (
           <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

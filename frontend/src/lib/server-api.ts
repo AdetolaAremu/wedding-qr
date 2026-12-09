@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { RowDataPacket } from "mysql2";
+import type { QueryResultRow } from "pg";
 import { unstable_rethrow } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { row, rows } from "@/lib/db";
@@ -9,7 +9,7 @@ import type { OfficerAssignment } from "@/types/officers";
 import type { Invitee, InviteePagination } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
 
-type DataRow = RowDataPacket & Record<string, unknown>;
+type DataRow = QueryResultRow & Record<string, unknown>;
 
 async function canAccessEvent(eventId: number): Promise<{ userId: number; canManage: boolean } | null> {
   const user = await currentUser();
@@ -61,7 +61,7 @@ export async function getEvents(): Promise<EventRecord[] | null> {
     return items.map((item) => eventResource(item, item.assigned_role === "event_administrator"));
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Unable to load events from MySQL.", error);
+    console.error("Unable to load events from PostgreSQL.", error);
     return null;
   }
 }
@@ -75,7 +75,7 @@ export async function getEvent(id: string): Promise<EventRecord | null> {
     return item ? eventResource(item, access.canManage) : null;
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Unable to load event from MySQL.", error);
+    console.error("Unable to load event from PostgreSQL.", error);
     return null;
   }
 }
@@ -85,13 +85,13 @@ export async function getEventOfficers(eventId: string): Promise<OfficerAssignme
     const id = Number(eventId);
     if (!await canAccessEvent(id)) return null;
     const items = await rows<DataRow>(`SELECT eu.id, u.id AS user_id, u.name, u.email, eu.role, eu.entrance,
-      IF(eu.revoked_at IS NULL,'active','revoked') AS status, eu.revoked_at
+      CASE WHEN eu.revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS status, eu.revoked_at
       FROM event_users eu JOIN users u ON u.id=eu.user_id
       WHERE eu.event_id=? AND eu.role='access_officer' ORDER BY u.name`, [id]);
     return items as unknown as OfficerAssignment[];
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Unable to load officers from MySQL.", error);
+    console.error("Unable to load officers from PostgreSQL.", error);
     return null;
   }
 }
@@ -111,7 +111,7 @@ export async function getEventInvitees(
       if (filters[key]) { conditions.push(`g.${key}=?`); values.push(filters[key]); }
     }
     if (filters.search) {
-      conditions.push("(g.full_name LIKE ? OR g.phone LIKE ? OR g.email LIKE ?)");
+      conditions.push("(g.full_name ILIKE ? OR g.phone ILIKE ? OR g.email ILIKE ?)");
       const query = `%${filters.search}%`;
       values.push(query, query, query);
     }
@@ -127,7 +127,7 @@ export async function getEventInvitees(
     };
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Unable to load invitees from MySQL.", error);
+    console.error("Unable to load invitees from PostgreSQL.", error);
     return null;
   }
 }
@@ -143,7 +143,7 @@ export async function getImportJob(eventId: string, importId: string): Promise<I
     return { ...(item as unknown as ImportJob), summary, rows: importRows };
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Unable to load import job from MySQL.", error);
+    console.error("Unable to load import job from PostgreSQL.", error);
     return null;
   }
 }

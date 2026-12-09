@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { compare } from "bcryptjs";
 import JSZip from "jszip";
-import type { RowDataPacket } from "mysql2";
+import type { QueryResultRow } from "pg";
 import QRCode from "qrcode";
 import * as XLSX from "xlsx";
 import { NextResponse, type NextRequest } from "next/server";
@@ -10,16 +10,16 @@ import { createSessionToken, currentUser, sessionCookie, type SessionUser } from
 
 type Params = { path: string[] };
 type Context = { params: Promise<Params> };
-type DataRow = RowDataPacket & Record<string, unknown>;
+type DataRow = QueryResultRow & Record<string, unknown>;
 
 const json = (data: unknown, status = 200) => NextResponse.json({ data }, { status });
 const message = (text: string, status: number, errors?: Record<string, string[]>) =>
   NextResponse.json({ message: text, ...(errors ? { errors } : {}) }, { status });
-const now = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+const now = () => new Date().toISOString();
 const integer = (value: string | undefined) => Number.parseInt(value ?? "", 10);
-const mysqlDate = (value: unknown) => {
+const postgresDate = (value: unknown) => {
   const date = new Date(String(value ?? ""));
-  return Number.isNaN(date.getTime()) ? String(value ?? "").replace("T", " ").replace(/\.\d{3}Z$/, "") : date.toISOString().slice(0, 19).replace("T", " ");
+  return Number.isNaN(date.getTime()) ? String(value ?? "") : date.toISOString();
 };
 
 async function body(request: NextRequest): Promise<Record<string, unknown>> {
@@ -159,7 +159,7 @@ async function handle(request: NextRequest, context: Context) {
     const errors = Object.fromEntries(required.filter((key) => !input[key]).map((key) => [key, ["This field is required."]]));
     if (Object.keys(errors).length) return message("The given data was invalid.", 422, errors);
     const result = await execute(`INSERT INTO events (name,couple_names,starts_at,timezone,venue,capacity,created_by)
-      VALUES (?,?,?,?,?,?,?)`, [input.name, input.couple_names, mysqlDate(input.starts_at), input.timezone, input.venue, input.capacity || null, user.id]);
+      VALUES (?,?,?,?,?,?,?)`, [input.name, input.couple_names, postgresDate(input.starts_at), input.timezone, input.venue, input.capacity || null, user.id]);
     await execute("INSERT INTO event_users (event_id,user_id,role) VALUES (?,?,'event_administrator')", [result.insertId, user.id]);
     const event = await row<DataRow>("SELECT * FROM events WHERE id=?", [result.insertId]);
     return json(eventResource(event!), 201);
@@ -179,7 +179,7 @@ async function handle(request: NextRequest, context: Context) {
     if (!await requireEvent(user, eventId, true)) return message("Forbidden.", 403);
     const input = await body(request);
     await execute(`UPDATE events SET name=?,couple_names=?,starts_at=?,timezone=?,venue=?,capacity=? WHERE id=?`,
-      [input.name, input.couple_names, mysqlDate(input.starts_at), input.timezone, input.venue, input.capacity || null, eventId]);
+      [input.name, input.couple_names, postgresDate(input.starts_at), input.timezone, input.venue, input.capacity || null, eventId]);
     return json(eventResource((await row<DataRow>("SELECT * FROM events WHERE id=?", [eventId]))!));
   }
 
@@ -193,7 +193,7 @@ async function handle(request: NextRequest, context: Context) {
   if (path[2] === "officers") {
     if (method === "GET" && path.length === 3) {
       return json(await rows<DataRow>(`SELECT eu.id, u.id AS user_id, u.name, u.email, eu.role, eu.entrance,
-        IF(eu.revoked_at IS NULL,'active','revoked') AS status, eu.revoked_at FROM event_users eu
+        CASE WHEN eu.revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS status, eu.revoked_at FROM event_users eu
         JOIN users u ON u.id=eu.user_id WHERE eu.event_id=? AND eu.role='access_officer' ORDER BY u.name`, [eventId]));
     }
     if (method === "POST" && path.length === 3) {
@@ -206,7 +206,7 @@ async function handle(request: NextRequest, context: Context) {
         officer = { id: created.insertId } as DataRow;
       }
       await execute(`INSERT INTO event_users (event_id,user_id,role,entrance,revoked_at) VALUES (?,?,'access_officer',?,NULL)
-        ON DUPLICATE KEY UPDATE role='access_officer',entrance=VALUES(entrance),revoked_at=NULL`, [eventId, officer.id, input.entrance || null]);
+        ON CONFLICT (event_id,user_id) DO UPDATE SET role='access_officer',entrance=EXCLUDED.entrance,revoked_at=NULL`, [eventId, officer.id, input.entrance || null]);
       const assignmentRow = await row<DataRow>(`SELECT eu.id,u.id AS user_id,u.name,u.email,eu.role,eu.entrance,'active' AS status,eu.revoked_at
         FROM event_users eu JOIN users u ON u.id=eu.user_id WHERE eu.event_id=? AND eu.user_id=?`, [eventId, officer.id]);
       return json(assignmentRow, 201);
@@ -214,7 +214,7 @@ async function handle(request: NextRequest, context: Context) {
     if (method === "POST" && path.length === 5) {
       await execute(`UPDATE event_users SET revoked_at=${path[4] === "revocation" ? "NOW()" : "NULL"} WHERE id=? AND event_id=?`, [integer(path[3]), eventId]);
       const item = await row<DataRow>(`SELECT eu.id,u.id AS user_id,u.name,u.email,eu.role,eu.entrance,
-        IF(eu.revoked_at IS NULL,'active','revoked') AS status,eu.revoked_at FROM event_users eu JOIN users u ON u.id=eu.user_id WHERE eu.id=?`, [integer(path[3])]);
+        CASE WHEN eu.revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS status,eu.revoked_at FROM event_users eu JOIN users u ON u.id=eu.user_id WHERE eu.id=?`, [integer(path[3])]);
       return json(item);
     }
   }
@@ -224,7 +224,7 @@ async function handle(request: NextRequest, context: Context) {
       const url = new URL(request.url); const page = Math.max(1, integer(url.searchParams.get("page") ?? "1")); const perPage = 20;
       const conditions = ["g.event_id=?"]; const values: unknown[] = [eventId];
       for (const key of ["status", "category", "table_number"]) if (url.searchParams.get(key)) { conditions.push(`g.${key}=?`); values.push(url.searchParams.get(key)); }
-      if (url.searchParams.get("search")) { conditions.push("(g.full_name LIKE ? OR g.phone LIKE ? OR g.email LIKE ?)"); const q = `%${url.searchParams.get("search")}%`; values.push(q, q, q); }
+      if (url.searchParams.get("search")) { conditions.push("(g.full_name ILIKE ? OR g.phone ILIKE ? OR g.email ILIKE ?)"); const q = `%${url.searchParams.get("search")}%`; values.push(q, q, q); }
       const count = await row<DataRow>(`SELECT COUNT(*) AS total FROM invitees g WHERE ${conditions.join(" AND ")}`, values);
       const list = await rows<DataRow>(`SELECT g.*,i.id AS invitation_id,i.reference,i.status AS invitation_status FROM invitees g
         LEFT JOIN invitations i ON i.invitee_id=g.id WHERE ${conditions.join(" AND ")} ORDER BY g.created_at DESC LIMIT ? OFFSET ?`, [...values, perPage, (page - 1) * perPage]);
@@ -258,9 +258,9 @@ async function handle(request: NextRequest, context: Context) {
     if (method === "GET" && path[3] === "search") {
       const q = `%${new URL(request.url).searchParams.get("q") ?? ""}%`;
       const list = await rows<DataRow>(`SELECT i.id AS invitation_id,i.reference,g.full_name AS guest_name,g.phone,g.category,g.table_number,g.additional_guests,
-        1+g.additional_guests AS admission_allowance,i.status,IF(a.id IS NULL,0,1) AS admitted,a.admitted_at,a.presence_status
+        1+g.additional_guests AS admission_allowance,i.status,(a.id IS NOT NULL) AS admitted,a.admitted_at,a.presence_status
         FROM invitations i JOIN invitees g ON g.id=i.invitee_id LEFT JOIN admissions a ON a.invitation_id=i.id
-        WHERE i.event_id=? AND (g.full_name LIKE ? OR g.phone LIKE ? OR i.reference LIKE ?) ORDER BY g.full_name LIMIT 30`, [eventId,q,q,q]);
+        WHERE i.event_id=? AND (g.full_name ILIKE ? OR g.phone ILIKE ? OR i.reference ILIKE ?) ORDER BY g.full_name LIMIT 30`, [eventId,q,q,q]);
       return json(list);
     }
     if (method === "POST" && path[3] === "manual") { const input = await body(request); const invitation = await findInvitation(eventId,undefined,Number(input.invitation_id)); return invitation ? json(await recordAdmission(user,eventId,invitation,"manual",String(input.idempotency_key ?? randomUUID()))) : message("Invitation not found.",404); }
@@ -279,7 +279,7 @@ async function handle(request: NextRequest, context: Context) {
         (SELECT COUNT(*) FROM invitees WHERE event_id=? AND status='active') active_guests,
         (SELECT COUNT(*) FROM invitations WHERE event_id=? AND status='active') invitations_issued,
         COUNT(*) admitted,COALESCE(SUM(party_size),0) people_admitted,
-        SUM(presence_status='inside') currently_inside,SUM(presence_status='outside') currently_outside
+        COUNT(*) FILTER (WHERE presence_status='inside') currently_inside,COUNT(*) FILTER (WHERE presence_status='outside') currently_outside
         FROM admissions WHERE event_id=?`,[eventId,eventId,eventId]);
       const rejected = await row<DataRow>("SELECT COUNT(*) total FROM admission_attempts WHERE event_id=? AND outcome='rejected'",[eventId]);
       const recent = await rows<DataRow>(`SELECT a.id,g.full_name guest_name,i.reference,g.category,g.table_number,u.name officer_name,a.entrance,a.method,a.admitted_at FROM admissions a JOIN invitations i ON i.id=a.invitation_id JOIN invitees g ON g.id=i.invitee_id LEFT JOIN users u ON u.id=a.officer_id WHERE a.event_id=? ORDER BY a.admitted_at DESC LIMIT 20`,[eventId]);
@@ -306,9 +306,9 @@ async function handle(request: NextRequest, context: Context) {
     if(background instanceof File && background.size>0){
       if(!["image/png","image/jpeg"].includes(background.type)||background.size>10*1024*1024)return message("Background must be a PNG or JPEG no larger than 10 MB.",422);
       await execute(`INSERT INTO card_templates (event_id,background_mime,background_data,settings) VALUES (?,?,?,?)
-        ON DUPLICATE KEY UPDATE background_mime=VALUES(background_mime),background_data=VALUES(background_data),settings=VALUES(settings)`,[eventId,background.type,Buffer.from(await background.arrayBuffer()),JSON.stringify(settings)]);
+        ON CONFLICT (event_id) DO UPDATE SET background_mime=EXCLUDED.background_mime,background_data=EXCLUDED.background_data,settings=EXCLUDED.settings`,[eventId,background.type,Buffer.from(await background.arrayBuffer()),JSON.stringify(settings)]);
     }else{
-      await execute(`INSERT INTO card_templates (event_id,settings) VALUES (?,?) ON DUPLICATE KEY UPDATE settings=VALUES(settings)`,[eventId,JSON.stringify(settings)]);
+      await execute(`INSERT INTO card_templates (event_id,settings) VALUES (?,?) ON CONFLICT (event_id) DO UPDATE SET settings=EXCLUDED.settings`,[eventId,JSON.stringify(settings)]);
     }
     return json({ saved:true });
   }
@@ -362,7 +362,7 @@ async function handleGenerations(request:NextRequest,path:string[],eventId:numbe
   return json({id:job.id,status:job.status,total:Number(job.total),completed:Number(job.completed),failed:Number(job.failed),download_ready:job.status==="completed",failure_details:job.failure_details});
 }
 
-async function admissionReport(eventId:number,params:URLSearchParams){const conditions=["t.event_id=?"];const values:unknown[]=[eventId];for(const [key,column] of [["method","t.method"],["outcome","t.outcome"],["entrance","t.entrance"],["officer_id","t.officer_id"]])if(params.get(key)){conditions.push(`${column}=?`);values.push(params.get(key));}if(params.get("from")){conditions.push("t.attempted_at>=?");values.push(mysqlDate(params.get("from")));}if(params.get("to")){conditions.push("t.attempted_at<=?");values.push(mysqlDate(params.get("to")));}return rows<DataRow>(`SELECT t.id,g.full_name guest_name,i.reference,g.table_number,u.name officer_name,t.entrance,t.method,t.party_size,t.presence_status,t.outcome,t.reason,t.attempted_at FROM admission_attempts t LEFT JOIN invitations i ON i.id=t.invitation_id LEFT JOIN invitees g ON g.id=i.invitee_id LEFT JOIN users u ON u.id=t.officer_id WHERE ${conditions.join(" AND ")} ORDER BY t.attempted_at DESC`,values);}
+async function admissionReport(eventId:number,params:URLSearchParams){const conditions=["t.event_id=?"];const values:unknown[]=[eventId];for(const [key,column] of [["method","t.method"],["outcome","t.outcome"],["entrance","t.entrance"],["officer_id","t.officer_id"]])if(params.get(key)){conditions.push(`${column}=?`);values.push(params.get(key));}if(params.get("from")){conditions.push("t.attempted_at>=?");values.push(postgresDate(params.get("from")));}if(params.get("to")){conditions.push("t.attempted_at<=?");values.push(postgresDate(params.get("to")));}return rows<DataRow>(`SELECT t.id,g.full_name guest_name,i.reference,g.table_number,u.name officer_name,t.entrance,t.method,t.party_size,t.presence_status,t.outcome,t.reason,t.attempted_at FROM admission_attempts t LEFT JOIN invitations i ON i.id=t.invitation_id LEFT JOIN invitees g ON g.id=i.invitee_id LEFT JOIN users u ON u.id=t.officer_id WHERE ${conditions.join(" AND ")} ORDER BY t.attempted_at DESC`,values);}
 function csvCell(value:unknown){const text=String(value??"");return `"${text.replaceAll('"','""')}"`;}
 function escapeHtml(value:string){return value.replace(/[&<>"']/g,(character)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character]!);}
 
