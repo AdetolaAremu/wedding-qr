@@ -470,10 +470,11 @@ async function sendInvitationEmails(request:NextRequest,eventId:number){
 }
 
 async function renderInvitationAttachment(guest:DataRow){
-  const qr=await QRCode.toBuffer(String(guest.token),{type:"png",width:250,margin:2,errorCorrectionLevel:"H"});
-  const name=escapeHtml(String(guest.full_name));const table=escapeHtml(String(guest.table_number??"To be assigned"));const admits=1+Number(guest.additional_guests??0);
-  const overlay=Buffer.from(`<svg width="1792" height="2400" xmlns="http://www.w3.org/2000/svg"><rect x="670" y="1878" width="535" height="222" rx="4" fill="#f8ebe7"/><rect x="1285" y="1895" width="290" height="290" fill="#ffffff"/><style>.title{font:400 28px Arial,sans-serif;fill:#27112b}.guest{font:700 40px Arial,sans-serif;fill:#27112b}.details{font:700 27px Arial,sans-serif;fill:#27112b}</style><text x="938" y="1922" text-anchor="middle" class="title">ACCESS CARD</text><text x="938" y="1980" text-anchor="middle" class="guest">${name}</text><text x="938" y="2035" text-anchor="middle" class="details">Table No: ${table}  •  Admits ${admits}</text></svg>`);
-  return sharp("public/invitation-template-enhanced.png").resize(1792,2400).composite([{input:overlay,left:0,top:0},{input:qr,left:1305,top:1915}]).png({quality:92}).toBuffer();
+  const qr=await QRCode.toBuffer(String(guest.token),{type:"png",width:280,margin:3,errorCorrectionLevel:"H"});
+  const name=escapeHtml(String(guest.full_name).slice(0,48));const table=escapeHtml(String(guest.table_number??"To be assigned"));const admits=1+Number(guest.additional_guests??0);const nameSize=name.length>30?36:name.length>22?44:56;
+  const details=guest.table_number?`Table No: ${table.toUpperCase()}  •  Admits ${admits}`:`Admits ${admits}`;
+  const overlay=Buffer.from(`<svg width="1792" height="2400" xmlns="http://www.w3.org/2000/svg"><rect x="565" y="1960" width="570" height="135" fill="#f8ebe7"/><rect x="1219" y="1914" width="292" height="292" fill="#ffffff"/><style>.guest{font:700 ${nameSize}px Arial,sans-serif;fill:#27112b}.details{font:700 32px Arial,sans-serif;fill:#27112b}</style><text x="860" y="2018" text-anchor="middle" class="guest">${name}</text><text x="860" y="2070" text-anchor="middle" class="details">${details}</text></svg>`);
+  return sharp("public/invitation-template-enhanced.png").resize(1792,2400).modulate({saturation:1.04}).linear(1.08,-10).composite([{input:overlay,left:0,top:0},{input:qr,left:1225,top:1920}]).png({quality:92}).toBuffer();
 }
 
 function invitationEmailBody(guest:DataRow,eventDate:string,admits:number){
