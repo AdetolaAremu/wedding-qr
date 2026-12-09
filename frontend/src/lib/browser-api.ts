@@ -2,6 +2,7 @@ import type { EventInput, EventRecord, EventStatus } from "@/types/events";
 import type { AssignOfficerInput, OfficerAssignment } from "@/types/officers";
 import type { Invitee, InviteeInput } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
+import type { Administrator, AdministratorInput } from "@/types/admins";
 
 export type ApiValidationErrors = Record<string, string[]>;
 
@@ -76,6 +77,20 @@ export async function logout(): Promise<void> {
   if (!response.ok && response.status !== 401) {
     throw await parseError(response);
   }
+}
+
+export async function saveAdministrator(input: AdministratorInput, id?: number): Promise<Administrator> {
+  const response = await authenticatedRequest(`/api/v1/admins${id ? `/${id}` : ""}`, {
+    method: id ? "PATCH" : "POST",
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await parseError(response);
+  return ((await response.json()) as { data: Administrator }).data;
+}
+
+export async function revokeAdministrator(id: number): Promise<void> {
+  const response = await authenticatedRequest(`/api/v1/admins/${id}`, { method: "DELETE" });
+  if (!response.ok) throw await parseError(response);
 }
 
 async function eventMutation(

@@ -8,6 +8,7 @@ import type { EventRecord } from "@/types/events";
 import type { OfficerAssignment } from "@/types/officers";
 import type { InvitationCandidate, Invitee, InviteePagination } from "@/types/invitees";
 import type { ImportJob } from "@/types/imports";
+import type { Administrator } from "@/types/admins";
 
 type DataRow = QueryResultRow & Record<string, unknown>;
 
@@ -161,6 +162,26 @@ export async function getInvitationCandidates(eventId: string): Promise<Invitati
   } catch (error) {
     unstable_rethrow(error);
     console.error("Unable to load invitation candidates from PostgreSQL.", error);
+    return null;
+  }
+}
+
+export async function getAdministrators(): Promise<Administrator[] | null> {
+  try {
+    const user = await currentUser();
+    if (user?.platform_role !== "platform_administrator") return null;
+    const items = await rows<DataRow>(`SELECT u.id,u.name,u.email,u.platform_role,
+      COALESCE(jsonb_agg(jsonb_build_object('event_id',e.id,'event_name',e.name) ORDER BY e.name)
+        FILTER (WHERE e.id IS NOT NULL),'[]'::jsonb) AS event_assignments
+      FROM users u
+      LEFT JOIN event_users eu ON eu.user_id=u.id AND eu.role='event_administrator' AND eu.revoked_at IS NULL
+      LEFT JOIN events e ON e.id=eu.event_id
+      WHERE u.platform_role='platform_administrator' OR eu.id IS NOT NULL
+      GROUP BY u.id ORDER BY u.name`);
+    return items as unknown as Administrator[];
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Unable to load administrators from PostgreSQL.", error);
     return null;
   }
 }

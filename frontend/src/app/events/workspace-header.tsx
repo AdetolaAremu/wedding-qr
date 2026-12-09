@@ -20,7 +20,10 @@ export function WorkspaceHeader({ user }: { user: AuthenticatedUser }) {
           <p className="mt-1 truncate text-sm text-ink/50">Signed in as {user.name}</p>
         </div>
       </div>
-      <LogoutButton />
+      <div className="flex items-center gap-3">
+        {user.platform_role === "platform_administrator" ? <Link className="rounded-lg border border-ink/15 px-3 py-2 text-sm font-semibold text-ink transition hover:border-wine/30 hover:text-wine" href="/admin/admins">Administrators</Link> : null}
+        <LogoutButton />
+      </div>
     </header>
   );
 }

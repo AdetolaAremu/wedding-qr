@@ -60,6 +60,16 @@ function inviteeResource(item: DataRow) {
   return { ...invitee, additional_guests: Number(item.additional_guests), admission_allowance: 1 + Number(item.additional_guests), invitation };
 }
 
+async function administratorResource(userId: number) {
+  return row<DataRow>(`SELECT u.id,u.name,u.email,u.platform_role,
+    COALESCE(jsonb_agg(jsonb_build_object('event_id',e.id,'event_name',e.name) ORDER BY e.name)
+      FILTER (WHERE e.id IS NOT NULL),'[]'::jsonb) AS event_assignments
+    FROM users u
+    LEFT JOIN event_users eu ON eu.user_id=u.id AND eu.role='event_administrator' AND eu.revoked_at IS NULL
+    LEFT JOIN events e ON e.id=eu.event_id
+    WHERE u.id=? GROUP BY u.id`, [userId]);
+}
+
 async function findInvitation(eventId: number, token?: string, invitationId?: number) {
   return row<DataRow>(`SELECT i.*, g.full_name, g.category, g.table_number, g.phone, g.additional_guests,
     g.status AS guest_status, a.id AS admission_id, a.admitted_at, a.presence_status, a.party_size
@@ -143,6 +153,67 @@ async function handle(request: NextRequest, context: Context) {
     return json({ id: user.id, name: user.name, email: user.email, platform_role: user.platform_role, event_assignments: assignments });
   }
 
+  if (path[0] === "admins") {
+    if (user.platform_role !== "platform_administrator") return message("Only platform administrators can manage administrators.", 403);
+    if (method === "GET" && path.length === 1) {
+      return json(await rows<DataRow>(`SELECT u.id,u.name,u.email,u.platform_role,
+        COALESCE(jsonb_agg(jsonb_build_object('event_id',e.id,'event_name',e.name) ORDER BY e.name)
+          FILTER (WHERE e.id IS NOT NULL),'[]'::jsonb) AS event_assignments
+        FROM users u
+        LEFT JOIN event_users eu ON eu.user_id=u.id AND eu.role='event_administrator' AND eu.revoked_at IS NULL
+        LEFT JOIN events e ON e.id=eu.event_id
+        WHERE u.platform_role='platform_administrator' OR eu.id IS NOT NULL
+        GROUP BY u.id ORDER BY u.name`));
+    }
+    if ((method === "POST" && path.length === 1) || (method === "PATCH" && path.length === 2)) {
+      const input = await body(request);
+      const name = String(input.name ?? "").trim();
+      const email = String(input.email ?? "").trim().toLowerCase();
+      const password = String(input.password ?? "");
+      const accessType = input.access_type === "events" ? "events" : "platform";
+      const eventIds = Array.isArray(input.event_ids) ? Array.from(new Set(input.event_ids.map(Number).filter(Number.isInteger))) : [];
+      const errors: Record<string, string[]> = {};
+      if (!name) errors.name = ["Name is required."];
+      if (!/^\S+@\S+\.\S+$/.test(email)) errors.email = ["A valid email is required."];
+      if (method === "POST" && password.length < 8) errors.password = ["Password must contain at least 8 characters."];
+      if (password && password.length < 8) errors.password = ["Password must contain at least 8 characters."];
+      if (accessType === "events" && !eventIds.length) errors.event_ids = ["Select at least one event."];
+      if (Object.keys(errors).length) return message("The given data was invalid.", 422, errors);
+      const targetId = method === "PATCH" ? integer(path[1]) : null;
+      const emailOwner = await row<DataRow>("SELECT id FROM users WHERE email=?", [email]);
+      if (targetId && emailOwner && Number(emailOwner.id) !== targetId) return message("The given data was invalid.",422,{email:["That email address is already in use."]});
+      let target = targetId ? await row<DataRow>("SELECT id FROM users WHERE id=?", [targetId]) : await row<DataRow>("SELECT id FROM users WHERE email=?", [email]);
+      const { hash } = await import("bcryptjs");
+      if (!target) {
+        const created = await execute("INSERT INTO users (name,email,password) VALUES (?,?,?)", [name,email,await hash(password,12)]);
+        target = { id: created.insertId } as DataRow;
+      } else {
+        if (Number(target.id) === Number(user.id) && accessType !== "platform") return message("You cannot remove your own platform administrator access.", 422);
+        await execute(`UPDATE users SET name=?,email=?${password ? ",password=?" : ""},updated_at=NOW() WHERE id=?`, password ? [name,email,await hash(password,12),target.id] : [name,email,target.id]);
+      }
+      if (accessType === "platform") {
+        await execute("UPDATE users SET platform_role='platform_administrator' WHERE id=?", [target.id]);
+        await execute("DELETE FROM event_users WHERE user_id=? AND role='event_administrator'", [target.id]);
+      } else {
+        const validEvents = await rows<DataRow>(`SELECT id FROM events WHERE id IN (${eventIds.map(()=>"?").join(",")})`, eventIds);
+        if (validEvents.length !== eventIds.length) return message("One or more selected events do not exist.", 422);
+        await execute("UPDATE users SET platform_role=NULL WHERE id=?", [target.id]);
+        await execute("DELETE FROM event_users WHERE user_id=? AND role='event_administrator'", [target.id]);
+        for (const eventId of eventIds) await execute(`INSERT INTO event_users (event_id,user_id,role,revoked_at) VALUES (?,?,'event_administrator',NULL)
+          ON CONFLICT (event_id,user_id) DO UPDATE SET role='event_administrator',entrance=NULL,revoked_at=NULL`, [eventId,target.id]);
+      }
+      return json(await administratorResource(Number(target.id)), method === "POST" ? 201 : 200);
+    }
+    if (method === "DELETE" && path.length === 2) {
+      const targetId = integer(path[1]);
+      if (targetId === Number(user.id)) return message("You cannot revoke your own administrator access.", 422);
+      await execute("UPDATE users SET platform_role=NULL WHERE id=?", [targetId]);
+      await execute("DELETE FROM event_users WHERE user_id=? AND role='event_administrator'", [targetId]);
+      return json({ revoked: true });
+    }
+    return message("Not found.",404);
+  }
+
   if (path[0] !== "events") return message("Not found.", 404);
 
   if (path.length === 1 && method === "GET") {
@@ -154,6 +225,7 @@ async function handle(request: NextRequest, context: Context) {
   }
 
   if (path.length === 1 && method === "POST") {
+    if (user.platform_role !== "platform_administrator") return message("Only platform administrators can create events.",403);
     const input = await body(request);
     const required = ["name", "couple_names", "starts_at", "timezone", "venue"];
     const errors = Object.fromEntries(required.filter((key) => !input[key]).map((key) => [key, ["This field is required."]]));
