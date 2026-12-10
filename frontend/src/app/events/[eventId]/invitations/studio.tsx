@@ -320,7 +320,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             className="h-auto w-full contrast-[1.08] saturate-[1.04]"
             height={4800}
             priority
-            src="/invitation-template-enhanced.png"
+            src="/invitation-template-enhanced-v2.png"
             width={3584}
           />
           <div className="absolute z-10 bg-[#f8ebe7]" style={{ height: `${(135 / 2400) * 100}%`, left: `${(565 / 1792) * 100}%`, top: `${(1960 / 2400) * 100}%`, width: `${(570 / 1792) * 100}%` }} />

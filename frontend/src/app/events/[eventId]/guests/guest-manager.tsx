@@ -531,7 +531,7 @@ async function createInvitationImage(
   if (!context) throw new Error("Unable to create the invitation image.");
 
   const backgroundImage = new window.Image();
-  backgroundImage.src = "/invitation-template-enhanced.png";
+  backgroundImage.src = "/invitation-template-enhanced-v2.png";
   await backgroundImage.decode();
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
