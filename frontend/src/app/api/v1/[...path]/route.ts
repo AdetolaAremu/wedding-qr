@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { compare } from "bcryptjs";
 import JSZip from "jszip";
 import type { QueryResultRow } from "pg";
@@ -24,6 +27,16 @@ const postgresDate = (value: unknown) => {
   const date = new Date(String(value ?? ""));
   return Number.isNaN(date.getTime()) ? String(value ?? "") : date.toISOString();
 };
+let invitationTemplatePromise:Promise<Buffer>|null=null;
+
+function invitationTemplate(){
+  invitationTemplatePromise??=(async()=>{
+    const root=process.cwd();const candidates=[join(root,"public","invitation-template-enhanced-v2.png"),join(root,"frontend","public","invitation-template-enhanced-v2.png")];
+    const local=candidates.find(existsSync);if(local)return readFile(local);
+    const host=process.env.VERCEL_URL||process.env.VERCEL_PROJECT_PRODUCTION_URL;if(!host)throw new Error("Invitation template is unavailable.");
+    const response=await fetch(`https://${host}/invitation-template-enhanced-v2.png`,{cache:"force-cache"});if(!response.ok)throw new Error(`Invitation template request failed (${response.status}).`);return Buffer.from(await response.arrayBuffer());
+  })();return invitationTemplatePromise;
+}
 
 async function body(request: NextRequest): Promise<Record<string, unknown>> {
   try { return await request.json() as Record<string, unknown>; } catch { return {}; }
@@ -563,7 +576,7 @@ async function renderInvitationAttachment(guest:DataRow){
   const name=escapeHtml(String(guest.full_name).slice(0,48));const table=escapeHtml(String(guest.table_number??"To be assigned"));const admits=1+Number(guest.additional_guests??0);const nameSize=name.length>30?36:name.length>22?44:56;
   const details=guest.table_number?`Table No: ${table.toUpperCase()}  •  Admits ${admits}`:`Admits ${admits}`;
   const overlay=Buffer.from(`<svg width="1792" height="2400" xmlns="http://www.w3.org/2000/svg"><rect x="565" y="1960" width="570" height="135" fill="#f8ebe7"/><rect x="1219" y="1914" width="292" height="292" fill="#ffffff"/><style>.guest{font:700 ${nameSize}px Arial,sans-serif;fill:#27112b}.details{font:700 32px Arial,sans-serif;fill:#27112b}</style><text x="860" y="2018" text-anchor="middle" class="guest">${name}</text><text x="860" y="2070" text-anchor="middle" class="details">${details}</text></svg>`);
-  return sharp("public/invitation-template-enhanced-v2.png").resize(1792,2400).modulate({saturation:1.04}).linear(1.08,-10).composite([{input:overlay,left:0,top:0},{input:qr,left:1225,top:1920}]).jpeg({quality:92,chromaSubsampling:"4:4:4",mozjpeg:true}).toBuffer();
+  return sharp(await invitationTemplate()).resize(1792,2400).modulate({saturation:1.04}).linear(1.08,-10).composite([{input:overlay,left:0,top:0},{input:qr,left:1225,top:1920}]).jpeg({quality:92,chromaSubsampling:"4:4:4",mozjpeg:true}).toBuffer();
 }
 
 function invitationEmailBody(guest:DataRow,eventDate:string,admits:number){
