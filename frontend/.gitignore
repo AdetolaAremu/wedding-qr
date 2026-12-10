@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local invitation recovery exports (contain private QR tokens)
+/recovery-backups/

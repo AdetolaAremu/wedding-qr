@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:migrate": "node --env-file=.env scripts/migrate.mjs",
     "db:import-guests": "node --env-file=.env scripts/import-guests.mjs",
-    "db:seed-admin": "node --env-file=.env scripts/seed-admin.mjs"
+    "db:seed-admin": "node --env-file=.env scripts/seed-admin.mjs",
+    "recovery:watch": "node --env-file=.env scripts/watch-recovery.mjs"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
