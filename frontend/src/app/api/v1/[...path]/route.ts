@@ -459,14 +459,17 @@ async function createInvitationEmailJob(request:NextRequest,eventId:number,user:
   const input=await body(request);const requested=Array.isArray(input.invitee_ids)?input.invitee_ids.map(Number).filter(Number.isInteger):[];const ids=Array.from(new Set(requested));
   if(!ids.length)return message("Select at least one guest.",422);
   const placeholders=ids.map(()=>"?").join(",");
-  const guests=await rows<DataRow>(`SELECT id,email FROM invitees WHERE event_id=? AND status='active' AND id IN (${placeholders})`,[eventId,...ids]);
+  const guests=await rows<DataRow>(`SELECT g.id,g.email,EXISTS(SELECT 1 FROM invitation_emails m WHERE m.invitee_id=g.id AND m.status='sent') email_already_sent FROM invitees g WHERE g.event_id=? AND g.status='active' AND g.id IN (${placeholders})`,[eventId,...ids]);
   if(guests.length!==ids.length)return message("One or more selected guests are not active members of this event.",422);
-  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;const eligible=guests.filter((guest)=>validEmail.test(String(guest.email??"")));const skipped=guests.length-eligible.length;
-  if(!eligible.length)return message("None of the selected guests has a valid email address.",422);
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;const eligible=guests.filter((guest)=>validEmail.test(String(guest.email??""))&&!guest.email_already_sent);let skipped=guests.length-eligible.length;
+  if(!eligible.length)return message("None of the selected guests is eligible: their email is missing, invalid, or already sent.",422);
   const subject=String(input.subject??"").trim()||null;
   const created=await execute("INSERT INTO invitation_email_jobs (event_id,created_by,subject,status,total,skipped) VALUES (?,?,?,'pending',?,?)",[eventId,user.id,subject,eligible.length,skipped]);
   const values:unknown[]=[];const itemRows=eligible.map((guest)=>{values.push(created.insertId,guest.id);return "(?,?)";});
-  await execute(`INSERT INTO invitation_email_job_items (job_id,invitee_id) VALUES ${itemRows.join(",")}`,values);
+  const inserted=await execute(`INSERT INTO invitation_email_job_items (job_id,invitee_id) VALUES ${itemRows.join(",")} ON CONFLICT DO NOTHING`,values);
+  skipped+=eligible.length-inserted.rowCount;
+  if(!inserted.rowCount){await execute("DELETE FROM invitation_email_jobs WHERE id=?",[created.insertId]);return message("All selected guests are already queued or have already been sent an invitation email.",409);}
+  await execute("UPDATE invitation_email_jobs SET total=?,skipped=? WHERE id=?",[inserted.rowCount,skipped,created.insertId]);
   const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=?",[created.insertId]);return json(emailJobResource(job!));
 }
 

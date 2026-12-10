@@ -199,3 +199,5 @@ CREATE TABLE IF NOT EXISTS invitation_email_job_items (
   UNIQUE(job_id, invitee_id)
 );
 CREATE INDEX IF NOT EXISTS invitation_email_job_items_pending_index ON invitation_email_job_items(job_id, status, id);
+CREATE UNIQUE INDEX IF NOT EXISTS invitation_email_job_items_one_delivery_index
+  ON invitation_email_job_items(invitee_id) WHERE status IN ('pending','processing','sent');
