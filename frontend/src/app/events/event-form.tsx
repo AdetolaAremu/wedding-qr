@@ -9,15 +9,35 @@ type EventFormProps = {
   event?: EventRecord;
 };
 
-function dateTimeLocalValue(value?: string): string {
+function dateTimeLocalValue(value?: string, timeZone = "Africa/Lagos"): string {
   if (!value) {
     return "";
   }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
 
-  const date = new Date(value);
-  const offset = date.getTimezoneOffset() * 60_000;
-
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+function zonedDateTimeToIso(value: string, timeZone: string): string {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!match) return new Date(value).toISOString();
+  const [, year, month, day, hour, minute] = match;
+  const target = Date.UTC(Number(year), Number(month)-1, Number(day), Number(hour), Number(minute));
+  let instant = target;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year:"numeric", month:"2-digit", day:"2-digit",
+    hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23",
+  });
+  for (let attempt=0;attempt<2;attempt++) {
+    const parts=formatter.formatToParts(new Date(instant));
+    const part=(type:Intl.DateTimeFormatPartTypes)=>Number(parts.find((item)=>item.type===type)?.value??0);
+    const displayed=Date.UTC(part("year"),part("month")-1,part("day"),part("hour"),part("minute"),part("second"));
+    instant-=displayed-target;
+  }
+  return new Date(instant).toISOString();
 }
 
 export function EventForm({ event }: EventFormProps) {
@@ -35,11 +55,12 @@ export function EventForm({ event }: EventFormProps) {
     const formData = new FormData(formEvent.currentTarget);
     const capacityValue = String(formData.get("capacity") ?? "").trim();
     const startsAt = String(formData.get("starts_at") ?? "");
+    const timezone = String(formData.get("timezone") ?? "Africa/Lagos");
     const input: EventInput = {
       name: String(formData.get("name") ?? ""),
       couple_names: String(formData.get("couple_names") ?? ""),
-      starts_at: new Date(startsAt).toISOString(),
-      timezone: String(formData.get("timezone") ?? "Africa/Lagos"),
+      starts_at: zonedDateTimeToIso(startsAt, timezone),
+      timezone,
       venue: String(formData.get("venue") ?? ""),
       capacity: capacityValue ? Number(capacityValue) : null,
     };
@@ -112,7 +133,7 @@ export function EventForm({ event }: EventFormProps) {
         <Field error={fieldError("starts_at")} label="Date and time" name="starts_at">
           <input
             className={inputClassName}
-            defaultValue={dateTimeLocalValue(event?.starts_at)}
+            defaultValue={dateTimeLocalValue(event?.starts_at, event?.timezone)}
             id="starts_at"
             name="starts_at"
             required
