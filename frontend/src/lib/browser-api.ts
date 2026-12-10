@@ -452,6 +452,15 @@ export async function getLatestInvitationEmailJob(eventId: number): Promise<Invi
   return ((await response.json()) as { data: InvitationEmailJob | null }).data;
 }
 
+export async function downloadInvitationRecoveryCsv(eventId: number): Promise<void> {
+  const response = await authenticatedRequest(`/api/v1/events/${eventId}/invitations/recovery.csv`, { method: "GET" });
+  if (!response.ok) throw await parseError(response);
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = disposition.match(/filename=([^;]+)/i)?.[1]?.replaceAll('"', "") ?? `event-${eventId}-recovery.csv`;
+  const url = URL.createObjectURL(blob);const link = document.createElement("a");link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+}
+
 export async function getGeneration(eventId: number, generationId: number): Promise<GenerationJob> {
   const response = await authenticatedRequest(`/api/v1/events/${eventId}/generations/${generationId}`, { method: "GET" });
   if (!response.ok) throw await parseError(response);

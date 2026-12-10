@@ -381,6 +381,10 @@ async function handle(request: NextRequest, context: Context) {
     if (method === "GET" && jobId) return getInvitationEmailJob(eventId,jobId);
     if (method === "POST" && jobId && path[5] === "process") return processInvitationEmailJob(eventId,jobId);
   }
+  if (path[2] === "invitations" && path[3] === "recovery.csv" && method === "GET") {
+    if(!await requireEvent(user,eventId,true))return message("Forbidden.",403);
+    return invitationRecoveryCsv(eventId);
+  }
   if (path[2] === "card-template" && method === "POST") {
     const form=await request.formData();
     const settings={qr_x:Number(form.get("qr_x")??1225),qr_y:Number(form.get("qr_y")??1920),qr_size:Number(form.get("qr_size")??280)};
@@ -472,6 +476,20 @@ async function getInvitationEmailJob(eventId:number,jobId:number){
 
 async function getLatestInvitationEmailJob(eventId:number){
   const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE event_id=? ORDER BY created_at DESC LIMIT 1",[eventId]);return json(job?emailJobResource(job):null);
+}
+
+async function invitationRecoveryCsv(eventId:number){
+  const event=await row<DataRow>("SELECT name FROM events WHERE id=?",[eventId]);if(!event)return message("Event not found.",404);
+  const records=await rows<DataRow>(`SELECT g.id guest_id,g.guest_number,g.full_name,g.email,g.phone,g.category,g.table_number,g.table_name,g.additional_guests,g.status guest_status,
+    i.id invitation_id,i.reference,i.token,i.status invitation_status,
+    mail.status email_status,mail.recipient email_recipient,mail.provider_id gmail_message_id,mail.sent_at email_updated_at,mail.error_message email_error
+    FROM invitees g LEFT JOIN invitations i ON i.invitee_id=g.id
+    LEFT JOIN LATERAL (SELECT status,recipient,provider_id,sent_at,error_message FROM invitation_emails WHERE invitee_id=g.id ORDER BY sent_at DESC,id DESC LIMIT 1) mail ON TRUE
+    WHERE g.event_id=? ORDER BY g.id`,[eventId]);
+  const headers=["guest_id","guest_number","full_name","email","phone","category","table_number","table_name","admits","guest_status","invitation_id","invitation_reference","qr_token","invitation_status","email_status","email_recipient","gmail_message_id","email_updated_at","email_error"];
+  const lines=[headers.map(csvCell).join(","),...records.map((item)=>[item.guest_id,item.guest_number,item.full_name,item.email,item.phone,item.category,item.table_number,item.table_name,1+Number(item.additional_guests??0),item.guest_status,item.invitation_id,item.reference,item.token,item.invitation_status,item.email_status,item.email_recipient,item.gmail_message_id,item.email_updated_at?postgresDate(item.email_updated_at):"",item.email_error].map(csvCell).join(","))];
+  const sent=records.filter((item)=>item.email_status==="sent").length;const slug=String(event.name).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||`event-${eventId}`;
+  return new NextResponse(lines.join("\r\n"),{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":`attachment; filename=${slug}-recovery-${sent}-sent.csv`,"Cache-Control":"no-store, private"}});
 }
 
 async function processInvitationEmailJob(eventId:number,jobId:number){

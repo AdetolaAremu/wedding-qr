@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import {
   ApiError,
+  downloadInvitationRecoveryCsv,
   getGeneration,
   getLatestInvitationEmailJob,
   processInvitationEmailJob,
@@ -93,6 +94,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
     const timer = window.setTimeout(async () => {
       try {
         const updated = await processInvitationEmailJob(eventId, emailJob.id);
+        if (updated.processed > emailJob.processed) void downloadInvitationRecoveryCsv(eventId).catch(() => setError("The email batch was sent, but the automatic recovery CSV download was blocked. Use Download recovery CSV."));
         setEmailJob(updated);
         setEmailResult(updated.message);
       } catch (caught) {
@@ -233,7 +235,9 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
             <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("only")} type="button">Only matching ({visibleCandidates.length})</button>
             <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => selectVisible("add")} type="button">Add matching</button>
             <button className="rounded-lg border border-ink/15 px-3 py-2 font-semibold" onClick={() => setSelectedIds(new Set())} type="button">Clear selection</button>
+            <button className="rounded-lg border border-ink/15 bg-ink px-3 py-2 font-semibold text-white" onClick={() => void downloadInvitationRecoveryCsv(eventId).catch((caught) => setError(caught instanceof ApiError ? caught.message : "Unable to download the recovery CSV."))} type="button">Download recovery CSV</button>
           </div>
+          <p className="mt-2 text-xs text-wine">Keep recovery CSV files private: they contain QR tokens needed to restore valid invitations.</p>
           <div className="mt-4 max-h-72 overflow-y-auto rounded-xl border border-ink/10 bg-white">
             {visibleCandidates.map((guest) => <label className="flex cursor-pointer items-start gap-3 border-b border-ink/10 px-3 py-3 last:border-0 hover:bg-ivory/60" key={guest.id}><input checked={selectedIds.has(guest.id)} className="mt-1 size-4 accent-wine" onChange={(event) => setCandidateSelected(guest.id, event.target.checked)} type="checkbox" /><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{guest.full_name}</strong><span className="block truncate text-xs text-ink/45">{[guest.category, guest.rsvp_status, guest.table_number ? `Table ${guest.table_number}` : null].filter(Boolean).join(" · ") || "No classification"}</span></span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${guest.invitation_id ? "bg-sage/10 text-sage" : "bg-gold/15 text-gold"}`}>{guest.invitation_id ? "Issued" : "New"}</span></label>)}
             {!visibleCandidates.length ? <p className="p-6 text-center text-sm text-ink/45">No guests match these filters.</p> : null}
