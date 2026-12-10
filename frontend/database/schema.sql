@@ -172,12 +172,18 @@ CREATE TABLE IF NOT EXISTS invitation_email_jobs (
   sent INTEGER NOT NULL DEFAULT 0,
   failed INTEGER NOT NULL DEFAULT 0,
   skipped INTEGER NOT NULL DEFAULT 0,
+  batch_size INTEGER NOT NULL DEFAULT 10,
+  batch_interval_minutes INTEGER NOT NULL DEFAULT 15,
+  next_batch_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_error TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   started_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE invitation_email_jobs ADD COLUMN IF NOT EXISTS batch_size INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE invitation_email_jobs ADD COLUMN IF NOT EXISTS batch_interval_minutes INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE invitation_email_jobs ADD COLUMN IF NOT EXISTS next_batch_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 CREATE INDEX IF NOT EXISTS invitation_email_jobs_event_index ON invitation_email_jobs(event_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS invitation_email_job_items (

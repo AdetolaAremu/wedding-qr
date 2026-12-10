@@ -88,6 +88,8 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
   useEffect(() => {
     if (!invitationEmailEnabled) return;
     if (!emailJob || !["pending", "processing"].includes(emailJob.status)) return;
+    const untilNextBatch = emailJob.next_batch_at ? new Date(emailJob.next_batch_at).getTime() - Date.now() : 0;
+    const pollDelay = emailJob.processed === 0 ? 100 : Math.max(1_000, Math.min(60_000, untilNextBatch));
     const timer = window.setTimeout(async () => {
       try {
         const updated = await processInvitationEmailJob(eventId, emailJob.id);
@@ -97,7 +99,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
         setError(caught instanceof ApiError ? caught.message : "Unable to continue the email job.");
         setEmailJob((current) => current ? { ...current } : current);
       }
-    }, emailJob.processed === 0 ? 100 : 1_500);
+    }, pollDelay);
     return () => window.clearTimeout(timer);
   }, [emailJob, eventId]);
 
@@ -247,7 +249,7 @@ export function InvitationStudio({ eventId, candidates }: { eventId: number; can
           >
             Generate {selectedCandidates.length} selected invitation{selectedCandidates.length === 1 ? "" : "s"}
           </button>{invitationEmailEnabled ? <button className="w-full rounded-xl bg-ink px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={busy || selectedWithEmail.length === 0 || Boolean(emailJob && ["pending","processing"].includes(emailJob.status))} onClick={() => setConfirmEmail(true)} type="button">Email {selectedWithEmail.length} invitation{selectedWithEmail.length === 1 ? "" : "s"}</button> : null}</div>
-          {invitationEmailEnabled && emailResult ? <div className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage"><p>{emailResult}</p>{emailJob ? <><div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10"><div className="h-full bg-sage transition-all" style={{ width: `${emailJob.total ? Math.round((emailJob.processed/emailJob.total)*100) : 0}%` }} /></div><p className="mt-2 text-xs">{emailJob.processed} / {emailJob.total} processed · {emailJob.sent} sent · {emailJob.failed} failed</p></> : null}</div> : null}
+          {invitationEmailEnabled && emailResult ? <div className="mt-4 rounded-xl bg-sage/10 p-3 text-sm font-semibold text-sage"><p>{emailResult}</p>{emailJob ? <><div className="mt-2 h-2 overflow-hidden rounded-full bg-ink/10"><div className="h-full bg-sage transition-all" style={{ width: `${emailJob.total ? Math.round((emailJob.processed/emailJob.total)*100) : 0}%` }} /></div><p className="mt-2 text-xs">{emailJob.processed} / {emailJob.total} processed · {emailJob.sent} sent · {emailJob.failed} failed</p>{["pending","processing"].includes(emailJob.status) && emailJob.next_batch_at ? <p className="mt-1 text-xs">Next batch: {new Date(emailJob.next_batch_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p> : null}</> : null}</div> : null}
           {job ? (
             <div className="mt-5">
               <div className="h-3 overflow-hidden rounded-full bg-ink/10">

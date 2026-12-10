@@ -428,6 +428,7 @@ export type InvitationEmailJob = {
   sent: number;
   failed: number;
   skipped: number;
+  next_batch_at: string | null;
   message: string;
 };
 

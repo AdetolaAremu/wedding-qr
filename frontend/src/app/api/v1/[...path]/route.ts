@@ -446,7 +446,7 @@ async function handleGenerations(request:NextRequest,path:string[],eventId:numbe
 
 function emailJobResource(job:DataRow){
   const processed=Number(job.processed);const total=Number(job.total);const sent=Number(job.sent);const failed=Number(job.failed);const skipped=Number(job.skipped);
-  return {id:Number(job.id),status:job.status,total,processed,sent,failed,skipped,message:job.status==="completed"?`${sent} invitation emails sent successfully.`:job.status==="partially_completed"?`${sent} sent; ${failed} failed.`:job.status==="failed"?`Email job failed for ${failed} guests.`:`${processed} of ${total} processed.`};
+  return {id:Number(job.id),status:job.status,total,processed,sent,failed,skipped,next_batch_at:job.next_batch_at?postgresDate(job.next_batch_at):null,message:job.status==="completed"?`${sent} invitation emails sent successfully.`:job.status==="partially_completed"?`${sent} sent; ${failed} failed.`:job.status==="failed"?`Email job failed for ${failed} guests.`:`${processed} of ${total} processed · 10 emails every 15 minutes.`};
 }
 
 async function createInvitationEmailJob(request:NextRequest,eventId:number,user:SessionUser){
@@ -479,9 +479,13 @@ async function processInvitationEmailJob(eventId:number,jobId:number){
   const gmailUser=process.env.GMAIL_USER;const gmailPassword=process.env.GMAIL_PASSWORD;if(!gmailUser||!gmailPassword)return message("Email delivery is not configured.",503);
   const job=await row<DataRow>("SELECT * FROM invitation_email_jobs WHERE id=? AND event_id=?",[jobId,eventId]);if(!job)return message("Email job not found.",404);
   if(["completed","partially_completed","failed"].includes(String(job.status)))return json(emailJobResource(job));
+  if(new Date(String(job.next_batch_at)).getTime()>Date.now())return json(emailJobResource(job));
+  const batchSize=Math.max(1,Math.min(10,Number(job.batch_size??10)));
   const claimed=await transaction(async(client)=>{
-    const result=await client.query<DataRow>(`UPDATE invitation_email_job_items SET status='processing',attempts=attempts+1,updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT id FROM invitation_email_job_items WHERE job_id=$1 AND status='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 10) RETURNING *`,[jobId]);
-    await client.query("UPDATE invitation_email_jobs SET status='processing',started_at=COALESCE(started_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=$1",[jobId]);return result.rows;
+    const lock=await client.query<DataRow>("SELECT next_batch_at FROM invitation_email_jobs WHERE id=$1 FOR UPDATE",[jobId]);
+    if(new Date(String(lock.rows[0]?.next_batch_at)).getTime()>Date.now())return [];
+    const result=await client.query<DataRow>(`UPDATE invitation_email_job_items SET status='processing',attempts=attempts+1,updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT id FROM invitation_email_job_items WHERE job_id=$1 AND status='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $2) RETURNING *`,[jobId,batchSize]);
+    await client.query("UPDATE invitation_email_jobs SET status='processing',started_at=COALESCE(started_at,CURRENT_TIMESTAMP),next_batch_at=CURRENT_TIMESTAMP+(batch_interval_minutes*INTERVAL '1 minute'),updated_at=CURRENT_TIMESTAMP WHERE id=$1",[jobId]);return result.rows;
   });
   if(claimed.length){
     const inviteeIds=claimed.map((item)=>Number(item.invitee_id));const placeholders=inviteeIds.map(()=>"?").join(",");
