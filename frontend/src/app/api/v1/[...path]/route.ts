@@ -514,7 +514,7 @@ async function processInvitationEmailJob(eventId:number,jobId:number){
     const transporter=(await import("nodemailer")).default.createTransport({service:"gmail",pool:true,maxConnections:3,maxMessages:20,auth:{user:gmailUser,pass:gmailPassword}});
     await Promise.all(claimed.map(async(item)=>{const guest=guests.find((entry)=>Number(entry.id)===Number(item.invitee_id));try{
       if(!guest)throw new Error("Guest no longer exists.");if(!guest.invitation_id){const invitation=await makeInvitation(eventId,Number(guest.id));Object.assign(guest,{invitation_id:invitation.id,reference:invitation.reference,token:invitation.token});}
-      const admits=1+Number(guest.additional_guests??0);const eventDate=new Date(String(guest.starts_at)).toLocaleString("en-NG",{dateStyle:"full",timeStyle:"short",timeZone:"Africa/Lagos"});const invitationCard=await renderInvitationAttachment(guest);const subject=String(job.subject??"").trim()||`Your invitation to ${guest.event_name}`;
+      const admits=1+Number(guest.additional_guests??0);const eventDate=new Date(String(guest.starts_at)).toLocaleString("en-NG",{dateStyle:"full",timeStyle:"short",timeZone:"Africa/Lagos"});const invitationCard=await renderInvitationAttachment(guest);const subject=String(job.subject??"").trim()||"Wedding Invitation SayChis27";
       const info=await transporter.sendMail({from:{name:"SayChis27",address:gmailUser},to:String(guest.email),subject,html:invitationEmailBodyPalette(guest,eventDate,admits),text:`Dear ${guest.full_name}, ${guest.couple_names} joyfully invite you to celebrate their wedding. Please see your personalised invitation attached and present its QR code at the entrance.`,attachments:[{filename:`SayChis27-${guest.reference}.jpg`,content:invitationCard,contentType:"image/jpeg"}]});
       await execute("INSERT INTO invitation_emails (event_id,invitee_id,invitation_id,recipient,provider_id,status) VALUES (?,?,?,?,?,'sent')",[eventId,guest.id,guest.invitation_id,guest.email,info.messageId]);await execute("UPDATE invitation_email_job_items SET status='sent',sent_at=CURRENT_TIMESTAMP,error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?",[item.id]);
     }catch(error){const detail=error instanceof Error?error.message:"Email delivery failed.";await execute("UPDATE invitation_email_job_items SET status='failed',error_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",[detail,item.id]);if(guest?.invitation_id)try{await execute("INSERT INTO invitation_emails (event_id,invitee_id,invitation_id,recipient,status,error_message) VALUES (?,?,?,?,'failed',?)",[eventId,guest.id,guest.invitation_id,guest.email,detail]);}catch{}}}));transporter.close();
@@ -541,7 +541,7 @@ async function sendInvitationEmails(request:NextRequest,eventId:number){
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const eligible=guests.filter((guest)=>validEmail.test(String(guest.email??"")));
   const skipped=guests.length-eligible.length;if(!eligible.length)return json({sent:0,skipped,failed:0,message:"None of the selected guests has a valid email address."});
-  const subject=String(input.subject??"").trim()||`Your invitation to ${eligible[0].event_name}`;
+  const subject=String(input.subject??"").trim()||"Wedding Invitation SayChis27";
   const nodemailer=(await import("nodemailer")).default;
   const transporter=nodemailer.createTransport({service:"gmail",pool:true,maxConnections:3,maxMessages:100,auth:{user:gmailUser,pass:gmailPassword}});
   let sent=0;let failed=0;const errors:string[]=[];
